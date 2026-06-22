@@ -1,0 +1,50 @@
+# Mortis default configuration
+bot:
+  token: "${MORTIS_BOT_TOKEN}"  # Telegram Bot API token
+  username: "mortis_mutsumi_bot"  # Bot username (without @) — get from BotFather
+  api_base: "https://api.telegram.org"
+
+runtime:
+  polling_timeout: 30      # seconds, long-polling timeout
+  polling_delay: 1          # seconds between polls when no updates
+
+stream:
+  enabled: true
+  update_interval_ms: 1000
+
+permissions:
+  telegram:
+    enabled: true
+  finance:
+    enabled: false
+  render:
+    enabled: false
+  admin:
+    enabled: false
+
+capabilities:
+  telegram:
+    enabled: true
+
+agent:
+  trigger_on_mention: true       # respond to @bot_username
+  trigger_keywords:              # respond when any keyword appears in text
+    - "mortis"
+  random_reply_rate: 0.0         # probability (0-1) of replying to random msgs (groups only)
+  allowed_chats: []              # whitelist of chat IDs (empty = allow all)
+  admin_user_ids: []             # admin user IDs for restricted commands (empty = no admins)
+  context_size: 20               # L1 context: recent messages
+
+llm:
+  provider: "deepseek"
+  model: "deepseek-v4-flash"
+  api_key: "${DEEPSEEK_API_KEY}"
+  api_base: "https://api.deepseek.com"
+  system_prompt: "You are Mortis, a helpful assistant in a Telegram group. Keep responses concise and natural."
+  max_tokens: 2048
+  temperature: 0.7
+
+storage:
+  data_dir: "data"
+  jsonl_dir: "data/updates"
+  sqlite_path: "data/mortis.db"
