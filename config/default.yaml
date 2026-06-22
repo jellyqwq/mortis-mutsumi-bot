@@ -20,6 +20,7 @@ agent:
   allowed_chats: []              # whitelist of chat IDs (empty = allow all)
   admin_user_ids: []             # admin user IDs for restricted commands (empty = no admins)
   context_size: 20               # L1 context: recent messages
+  context_dir: "data/contexts"   # per-chat context persistence
 
 llm:
   provider: "deepseek"
@@ -28,10 +29,10 @@ llm:
   api_base: "https://api.deepseek.com"
   system_prompt: ""
   system_prompt_files:
-    - "config/agent.md"
-    - "config/soul.md"
-    - "config/user.md"
-    - "config/tools.md"
+    - "config/workspace/agent.md"
+    - "config/workspace/soul.md"
+    - "config/workspace/user.md"
+    - "config/workspace/tools.md"
   max_tokens: 2048
   temperature: 0.7
 

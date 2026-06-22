@@ -65,6 +65,7 @@ class AgentRuntime:
         stream_enabled: bool = True,
         stream_interval_ms: int = 1000,
         context_size: int = 20,
+        context_dir: str = "data/contexts",
     ) -> None:
         self._event_bus = event_bus
         self._bot_username = bot_username.lower()
@@ -81,10 +82,11 @@ class AgentRuntime:
         self._allowed_chats: set[int] = set(allowed_chats or [])
         self._admin_user_ids: set[int] = set(admin_user_ids or [])
         self._context_size = context_size
+        self._context_dir = context_dir
         self._start_time = time.monotonic()
 
         # Commands that don't require admin (always public)
-        self._public_commands: set[str] = {"tg_id"}
+        self._public_commands: set[str] = {"tg_id", "new"}
 
         # Command handlers: name -> (handler, description)
         self._commands: dict[str, tuple[CommandHandler, str]] = {}
@@ -128,6 +130,41 @@ class AgentRuntime:
         self.register_command("capabilities", self._make_cmd_capabilities(), "List capabilities")
         self.register_command("model", self._make_cmd_model(), "Show current AI model")
         self.register_command("restart", self._make_cmd_restart(), "Reload config and restart bot")
+        self.register_command("new", self._make_cmd_new(), "Clear current chat context")
+
+    def _context_path(self, session_id: str) -> str:
+        return f"{self._context_dir}/{session_id}.jsonl"
+
+    def _load_context(self, session_id: str) -> list[dict[str, Any]]:
+        """Load persisted context from disk."""
+        import json
+        import os
+        path = self._context_path(session_id)
+        if not os.path.exists(path):
+            return []
+        messages: list[dict[str, Any]] = []
+        try:
+            with open(path) as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        messages.append(json.loads(line))
+        except Exception:
+            logger.exception("Failed to load context for %s", session_id)
+            return []
+        return messages[-self._context_size:]
+
+    def _save_context(self, session_id: str, messages: list[dict[str, Any]]) -> None:
+        """Persist context to disk."""
+        import json
+        import os
+        os.makedirs(self._context_dir, exist_ok=True)
+        try:
+            with open(self._context_path(session_id), "w") as f:
+                for msg in messages:
+                    f.write(json.dumps(msg, ensure_ascii=False) + "\n")
+        except Exception:
+            logger.exception("Failed to save context for %s", session_id)
 
     async def _on_message(self, event: Event) -> None:
         """Handle an incoming message event."""
@@ -150,11 +187,16 @@ class AgentRuntime:
 
         sid = session_key(event.chat_id, topic_id)
 
+        # Lazy-load persisted context on first access
+        if sid not in self._contexts:
+            self._contexts[sid] = self._load_context(sid)
+
         # Append to context, trim to window size
         ctx = self._contexts[sid]
         ctx.append(msg)
         if len(ctx) > self._context_size:
             self._contexts[sid] = ctx[-self._context_size:]
+        self._save_context(sid, self._contexts[sid])
 
         # Commands — checked first, before triggers
         if await self._try_command(event, sid):
@@ -362,6 +404,27 @@ class AgentRuntime:
                 "sendMessage",
                 chat_id=event.chat_id,
                 text=text,
+            )
+
+        return handler
+
+    def _make_cmd_new(self) -> CommandHandler:
+        agent = self
+
+        async def handler(event: Event, telegram: Any) -> None:
+            if telegram is None:
+                return
+            sid = session_key(event.chat_id, event.data.get("message_thread_id"))
+            agent._contexts[sid] = []
+            import os
+            try:
+                os.remove(agent._context_path(sid))
+            except FileNotFoundError:
+                pass
+            await telegram.call(
+                "sendMessage",
+                chat_id=event.chat_id,
+                text="Context cleared. Fresh start! 🧠",
             )
 
         return handler

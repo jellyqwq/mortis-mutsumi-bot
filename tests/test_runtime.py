@@ -547,6 +547,29 @@ class TestCommands:
         assert len(fake_tg.calls) == 1
         assert "not available" in fake_tg.calls[0]["text"]
 
+    @pytest.mark.asyncio
+    async def test_new_command(self):
+        fake_tg = FakeTelegram()
+        bus = EventBus()
+        import tempfile, os
+        tmp = tempfile.mkdtemp()
+        try:
+            agent = AgentRuntime(
+                bus,
+                bot_username="test_bot",
+                telegram_capability=fake_tg,
+                admin_user_ids=[123],
+                context_dir=tmp,
+            )
+            event = self._make_event(-100999, "/new")
+            await agent._on_message(event)
+
+            assert len(fake_tg.calls) == 1
+            assert "cleared" in fake_tg.calls[0]["text"].lower()
+        finally:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 class TestAdminAccess:
     """Tests for admin-restricted commands."""

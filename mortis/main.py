@@ -94,6 +94,7 @@ def build_runtime(
         allowed_chats=config.agent.allowed_chats,
         admin_user_ids=config.agent.admin_user_ids,
         context_size=config.agent.context_size,
+        context_dir=config.agent.context_dir,
     )
 
     # --- Telegram Runtime ---
