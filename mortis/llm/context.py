@@ -9,15 +9,14 @@ def build_messages(
     system_prompt: str,
     context: list[dict[str, Any]],
     current_text: str,
-    current_user_id: int,
 ) -> list[dict[str, Any]]:
     """Build OpenAI-format messages from session context.
 
     Args:
         system_prompt: The system prompt defining bot personality.
-        context: L1 context — list of {user_id, text, date} dicts.
+        context: L1 context — list of rich message dicts with fields:
+            role, user_id, first_name, username, text, date, etc.
         current_text: The current triggering message text.
-        current_user_id: The user who sent the triggering message.
 
     Returns:
         List of {"role": ..., "content": ...} dicts.
@@ -26,18 +25,23 @@ def build_messages(
         {"role": "system", "content": system_prompt},
     ]
 
-    # Add recent context messages
     for msg in context:
         text = msg.get("text", "")
         if not text:
             continue
-        # Skip the current message — it'll be added at the end
-        if msg.get("text") == current_text:
+        # Skip the current triggering message — added separately at the end
+        if text == current_text:
             continue
-        role = "user"
-        messages.append({"role": role, "content": f"User {msg['user_id']}: {text}"})
+
+        role = msg.get("role", "user")
+        name = msg.get("first_name") or msg.get("username") or f"User {msg.get('user_id', '?')}"
+
+        if role == "assistant":
+            messages.append({"role": "assistant", "content": text})
+        else:
+            messages.append({"role": "user", "content": f"{name}: {text}"})
 
     # Add the current message
-    messages.append({"role": "user", "content": f"User {current_user_id}: {current_text}"})
+    messages.append({"role": "user", "content": current_text})
 
     return messages

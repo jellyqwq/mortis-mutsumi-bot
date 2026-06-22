@@ -166,18 +166,29 @@ class AgentRuntime:
         except Exception:
             logger.exception("Failed to save context for %s", session_id)
 
+    def _build_context_msg(self, event: Event, role: str = "user") -> dict[str, Any]:
+        """Build a rich context record from an event."""
+        raw_msg = event.raw_update.get("message", {})
+        raw_from = raw_msg.get("from", {})
+        return {
+            "role": role,
+            "user_id": event.user_id,
+            "message_id": event.message_id,
+            "first_name": raw_from.get("first_name", ""),
+            "username": raw_from.get("username", ""),
+            "sender_tag": raw_msg.get("sender_tag", ""),
+            "text": event.text or "",
+            "date": event.date,
+            "reply_to_message_id": raw_msg.get("reply_to_message", {}).get("message_id"),
+        }
+
     async def _on_message(self, event: Event) -> None:
         """Handle an incoming message event."""
         if event.chat_id is None:
             return
 
         # Build message record for context
-        msg = {
-            "user_id": event.user_id,
-            "message_id": event.message_id,
-            "text": event.text or "",
-            "date": event.date,
-        }
+        msg = self._build_context_msg(event, role="user")
 
         # Determine session
         topic_id = None
@@ -477,7 +488,7 @@ class AgentRuntime:
         """Called when the agent should respond.
 
         Builds prompt from context, calls LLM, and streams the reply
-        back to Telegram via editMessageText.
+        back to Telegram. Bot's reply is appended to context as role=assistant.
         """
         if self._telegram is None:
             return
@@ -505,7 +516,6 @@ class AgentRuntime:
             system_prompt=self._system_prompt,
             context=context,
             current_text=event.text or "",
-            current_user_id=event.user_id or 0,
         )
 
         logger.info(
@@ -514,14 +524,33 @@ class AgentRuntime:
         )
 
         if self._stream_enabled:
-            await self._stream_reply(event, messages, session_id)
+            response_text = await self._stream_reply(event, messages, session_id)
         else:
-            await self._complete_reply(event, messages, session_id)
+            response_text = await self._complete_reply(event, messages, session_id)
+
+        # Save bot's response to context for future reference
+        if response_text:
+            bot_msg = {
+                "role": "assistant",
+                "user_id": None,
+                "message_id": None,
+                "first_name": self._bot_username,
+                "username": self._bot_username,
+                "sender_tag": "",
+                "text": response_text,
+                "date": None,
+                "reply_to_message_id": event.message_id,
+            }
+            ctx = self._contexts[session_id]
+            ctx.append(bot_msg)
+            if len(ctx) > self._context_size:
+                self._contexts[session_id] = ctx[-self._context_size:]
+            self._save_context(session_id, self._contexts[session_id])
 
     async def _stream_reply(
         self, event: Event, messages: list[dict[str, Any]], session_id: str
-    ) -> None:
-        """Stream LLM response token-by-token."""
+    ) -> str:
+        """Stream LLM response token-by-token. Returns the final text."""
         stream = StreamManager(
             self._telegram,
             event.chat_id,
@@ -541,11 +570,12 @@ class AgentRuntime:
             session_id, event.chat_id, len(response_text), response_text,
         )
         await stream.finish()
+        return response_text
 
     async def _complete_reply(
         self, event: Event, messages: list[dict[str, Any]], session_id: str
-    ) -> None:
-        """Get full LLM response and send in one message."""
+    ) -> str:
+        """Get full LLM response and send in one message. Returns the text."""
         try:
             text = await self._llm.chat_complete(messages)
         except Exception:
@@ -562,6 +592,7 @@ class AgentRuntime:
             chat_id=event.chat_id,
             text=text or "(no response)",
         )
+        return text or ""
 
     def get_context(self, session_id: str) -> list[dict[str, Any]]:
         """Get the current context window for a session."""

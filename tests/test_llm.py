@@ -34,14 +34,13 @@ class TestLLMConfig:
 class TestContextBuilder:
     def test_basic_messages(self):
         context = [
-            {"user_id": 111, "text": "hello", "date": 1000},
-            {"user_id": 222, "text": "hi there", "date": 1001},
+            {"role": "user", "user_id": 111, "first_name": "Alice", "text": "hello", "date": 1000},
+            {"role": "user", "user_id": 222, "first_name": "Bob", "text": "hi there", "date": 1001},
         ]
         msgs = build_messages(
             system_prompt="You are a bot.",
             context=context,
             current_text="what's up",
-            current_user_id=111,
         )
         assert msgs[0]["role"] == "system"
         assert msgs[0]["content"] == "You are a bot."
@@ -51,17 +50,29 @@ class TestContextBuilder:
 
     def test_skips_duplicate_current(self):
         context = [
-            {"user_id": 111, "text": "ping", "date": 1000},
+            {"role": "user", "user_id": 111, "first_name": "Alice", "text": "ping", "date": 1000},
         ]
         msgs = build_messages(
             system_prompt="bot",
             context=context,
             current_text="ping",
-            current_user_id=111,
         )
-        # "ping" appears in context, but since it matches current_text, it's skipped
-        # Only system + current (context msg was skipped as duplicate)
         assert len(msgs) == 2
+
+    def test_assistant_role(self):
+        context = [
+            {"role": "user", "user_id": 111, "first_name": "Alice", "text": "hello", "date": 1000},
+            {"role": "assistant", "first_name": "mortis_bot", "text": "hi Alice!", "date": 1001},
+        ]
+        msgs = build_messages(
+            system_prompt="bot",
+            context=context,
+            current_text="how are you",
+        )
+        assert msgs[1]["role"] == "user"
+        assert "Alice" in msgs[1]["content"]
+        assert msgs[2]["role"] == "assistant"
+        assert msgs[2]["content"] == "hi Alice!"
 
 
 class TestToolSchema:
