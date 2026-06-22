@@ -100,26 +100,45 @@ def _resolve_env_vars(value: Any) -> Any:
     return value
 
 
-def load_config(path: str | Path | None = None) -> MortisConfig:
-    """Load configuration from YAML file.
-
-    Looks for config in order:
-    1. Explicit `path` argument
-    2. MORTIS_CONFIG env var
-    3. config/default.yaml relative to project root
+def deep_merge(base: dict, override: dict) -> dict:
+    """Deep merge two dicts. Override values replace base values.
+    Lists from override replace base lists entirely (no concatenation).
     """
-    if path is None:
-        path = os.environ.get("MORTIS_CONFIG", "config/default.yaml")
+    result = dict(base)
+    for key, value in override.items():
+        if key in result and isinstance(result[key], dict) and isinstance(value, dict):
+            result[key] = deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
 
-    config_path = Path(path)
-    if not config_path.is_absolute():
-        # Resolve relative to current working directory
-        config_path = Path.cwd() / config_path
 
-    with open(config_path) as f:
+def load_config(path: str | Path | None = None) -> MortisConfig:
+    r"""Load configuration, merging env overrides on top of defaults.
+
+    1. Always loads config/default.yaml as base
+    2. If `path` is specified (or MORTIS_CONFIG env), loads it as overrides
+    3. Deep-merges: override keys replace base keys recursively
+    4. Resolves ${ENV_VAR} patterns
+    """
+    default_path = Path("config/default.yaml")
+
+    with open(default_path) as f:
         raw = yaml.safe_load(f)
 
-    resolved = _resolve_env_vars(raw)
+    if path is None:
+        path = os.environ.get("MORTIS_CONFIG")
 
+    if path:
+        config_path = Path(path)
+        if not config_path.is_absolute():
+            config_path = Path.cwd() / config_path
+        # Only merge if it's a different file from default
+        if config_path.resolve() != default_path.resolve():
+            with open(config_path) as f:
+                override_raw = yaml.safe_load(f)
+            raw = deep_merge(raw, override_raw)
+
+    resolved = _resolve_env_vars(raw)
     config = MortisConfig.model_validate(resolved)
     return config
