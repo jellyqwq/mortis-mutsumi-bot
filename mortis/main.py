@@ -37,10 +37,10 @@ def setup_logging(debug: bool = False) -> None:
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 
-    # Suppress noisy third-party loggers
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
-    logging.getLogger("openai").setLevel(logging.WARNING)
+    # Third-party loggers: only show in --debug mode
+    logging.getLogger("httpx").setLevel(logging.DEBUG)
+    logging.getLogger("httpcore").setLevel(logging.DEBUG)
+    logging.getLogger("openai").setLevel(logging.DEBUG)
 
     # Structured logging — for structlog users
     structlog.configure(
