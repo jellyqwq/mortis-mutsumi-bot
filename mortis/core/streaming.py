@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any
 
@@ -29,13 +28,10 @@ class StreamManager:
     ) -> None:
         self._telegram = telegram
         self._chat_id = chat_id
-        self._interval = interval_ms / 1000.0
         self._reply_to = reply_to_message_id
         self._buffer: list[str] = []
         self._message_id: int | None = None
         self._sent_text = ""
-        self._flushing = False
-        self._done = False
 
     async def start(self) -> None:
         """Send the initial placeholder message."""
@@ -69,7 +65,6 @@ class StreamManager:
 
     async def finish(self) -> str:
         """Flush remaining tokens and return final text."""
-        self._done = True
         await self._flush()
         final = self._sent_text
         if not final.strip():
@@ -81,5 +76,5 @@ class StreamManager:
                     text="(no response)",
                 )
             except Exception:
-                pass
+                logger.exception("Failed to set empty stream fallback")
         return final

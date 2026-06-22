@@ -6,7 +6,6 @@ for AI-generated replies, and determines when the agent should respond.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import random
 import time
@@ -55,7 +54,7 @@ class AgentRuntime:
         bot_username: str = "mortis_bot",
         telegram_capability: Any = None,
         capability_registry: Any = None,
-        restart_event: asyncio.Event | None = None,
+        restart_event: "asyncio.Event | None" = None,
         trigger_on_mention: bool = True,
         trigger_keywords: list[str] | None = None,
         random_reply_rate: float = 0.0,

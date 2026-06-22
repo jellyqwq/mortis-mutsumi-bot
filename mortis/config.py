@@ -31,21 +31,6 @@ class StreamConfig(BaseModel):
     update_interval_ms: int = 1000
 
 
-class CapabilityPermission(BaseModel):
-    enabled: bool = True
-
-
-class PermissionsConfig(BaseModel):
-    telegram: CapabilityPermission = CapabilityPermission()
-    finance: CapabilityPermission = CapabilityPermission(enabled=False)
-    render: CapabilityPermission = CapabilityPermission(enabled=False)
-    admin: CapabilityPermission = CapabilityPermission(enabled=False)
-
-
-class CapabilitiesConfig(BaseModel):
-    telegram: CapabilityPermission = CapabilityPermission()
-
-
 class AgentConfig(BaseModel):
     trigger_on_mention: bool = True
     trigger_keywords: list[str] = ["mortis"]
@@ -75,8 +60,6 @@ class MortisConfig(BaseModel):
     bot: BotConfig
     runtime: RuntimeConfig = RuntimeConfig()
     stream: StreamConfig = StreamConfig()
-    permissions: PermissionsConfig = PermissionsConfig()
-    capabilities: CapabilitiesConfig = CapabilitiesConfig()
     agent: AgentConfig = AgentConfig()
     llm: LLMConfig = LLMConfig()
     storage: StorageConfig = StorageConfig()

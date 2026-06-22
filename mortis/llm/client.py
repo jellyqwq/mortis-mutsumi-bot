@@ -47,36 +47,28 @@ class LLMClient:
         Yields:
             Text tokens as they arrive.
         """
-        try:
-            stream = await self._client.chat.completions.create(
-                model=self._model,
-                messages=messages,
-                max_tokens=self._max_tokens,
-                temperature=self._temperature,
-                stream=True,
-            )
-            async for chunk in stream:
-                delta = chunk.choices[0].delta if chunk.choices else None
-                if delta and delta.content:
-                    yield delta.content
-        except Exception:
-            logger.exception("LLM chat failed")
-            raise
+        stream = await self._client.chat.completions.create(
+            model=self._model,
+            messages=messages,
+            max_tokens=self._max_tokens,
+            temperature=self._temperature,
+            stream=True,
+        )
+        async for chunk in stream:
+            delta = chunk.choices[0].delta if chunk.choices else None
+            if delta and delta.content:
+                yield delta.content
 
     async def chat_complete(
         self,
         messages: list[dict[str, Any]],
     ) -> str:
         """Non-streaming chat completion. Returns the full response."""
-        try:
-            response = await self._client.chat.completions.create(
-                model=self._model,
-                messages=messages,
-                max_tokens=self._max_tokens,
-                temperature=self._temperature,
-                stream=False,
-            )
-            return response.choices[0].message.content or ""
-        except Exception:
-            logger.exception("LLM chat_complete failed")
-            raise
+        response = await self._client.chat.completions.create(
+            model=self._model,
+            messages=messages,
+            max_tokens=self._max_tokens,
+            temperature=self._temperature,
+            stream=False,
+        )
+        return response.choices[0].message.content or ""

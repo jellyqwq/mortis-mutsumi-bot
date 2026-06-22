@@ -91,7 +91,10 @@ class TelegramRuntime:
         in-flight long-polling request immediately."""
         self._running = False
         if self._client is not None:
-            await self._client.aclose()
+            try:
+                await self._client.aclose()
+            except Exception:
+                logger.exception("Error closing HTTP client")
             self._client = None
 
     async def _get_updates(self) -> list[dict]:

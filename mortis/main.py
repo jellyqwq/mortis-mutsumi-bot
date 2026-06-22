@@ -10,14 +10,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import signal
-from pathlib import Path
-
 import click
 import structlog
 
 from mortis.config import MortisConfig, load_config
 from mortis.core.eventbus import EventBus
-from mortis.core.events import EventType
 from mortis.core.runtime import TelegramRuntime
 from mortis.storage.jsonl_store import JsonlStore
 from mortis.storage.sqlite_store import SqliteStore

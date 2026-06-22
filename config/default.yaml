@@ -12,20 +12,6 @@ stream:
   enabled: true
   update_interval_ms: 1000
 
-permissions:
-  telegram:
-    enabled: true
-  finance:
-    enabled: false
-  render:
-    enabled: false
-  admin:
-    enabled: false
-
-capabilities:
-  telegram:
-    enabled: true
-
 agent:
   trigger_on_mention: true       # respond to @bot_username
   trigger_keywords:              # respond when any keyword appears in text
