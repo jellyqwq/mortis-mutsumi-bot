@@ -8,11 +8,9 @@
 ```bash
 uv sync
 
-# 设置 API 密钥
 export MORTIS_BOT_TOKEN=123456:ABC-DEF1234
 export DEEPSEEK_API_KEY=sk-your-key
 
-# 启动
 uv run mortis run
 ```
 
@@ -21,55 +19,58 @@ uv run mortis run
 ```bash
 uv run mortis --config config/dev.yaml run
 uv run mortis --config config/prod.yaml run
-uv run mortis --config config/local.yaml run   # 个人配置，不入 git
 ```
+
+配置使用 deep merge：`default.yaml` 作为基础，环境配置文件只覆盖需要改的字段，无需重复写。
 
 ## 命令
 
 | 命令 | 权限 | 说明 |
 |---|---|---|
-| `/tg_id` | 公开 | 显示当前聊天 ID 和用户 ID |
+| `/tg_id` | 公开 | 显示聊天 ID 和用户 ID |
 | `/new` | 公开 | 清空当前聊天上下文 |
-| `/status` | 管理员 | Bot 版本、运行时间、触发配置 |
+| `/status` | 管理员 | Bot 版本、运行时间、触发配置、活跃会话 |
 | `/help` | 管理员 | 列出所有命令 |
-| `/model` | 管理员 | LLM 模型、余额、可用模型列表 |
+| `/model` | 管理员 | LLM 模型、配置、余额、可用模型列表 |
 | `/capabilities` | 管理员 | 列出已注册的能力 |
-| `/restart` | 管理员 | 重新加载配置并重启 |
+| `/restart` | 管理员 | 重新加载配置并重启（保留 --config 路径） |
 
 ## 项目结构
 
 ```
 mortis-mutsumi-bot/
-├── mortis/                        # 应用包
-│   ├── __init__.py
-│   ├── config.py                  # Pydantic 配置模型 + YAML 加载
-│   ├── main.py                    # CLI 入口（click）
+├── mortis/
+│   ├── config.py                  # Pydantic 配置 + YAML deep merge
+│   ├── main.py                    # CLI 入口（click）+ 组件装配
 │   ├── core/
 │   │   ├── eventbus.py            # 异步发布/订阅事件总线
 │   │   ├── events.py              # 事件模型 + Telegram Update 解析
-│   │   ├── runtime.py             # Telegram 长轮询运行时
-│   │   └── streaming.py           # Token 流式 → Telegram editMessage
+│   │   ├── runtime.py             # Telegram 长轮询
+│   │   └── streaming.py           # sendMessageDraft 原生流式
 │   ├── agent/
-│   │   └── runtime.py             # 会话管理、触发检测、命令、LLM 调度
+│   │   └── runtime.py             # 会话、触发、命令、LLM 调度
 │   ├── capabilities/
 │   │   ├── base.py                # Capability 抽象接口
 │   │   ├── registry.py            # Capability 注册中心
 │   │   └── telegram.py            # Telegram Bot API 能力封装
 │   ├── llm/
-│   │   ├── client.py              # 异步 LLM 客户端（OpenAI 兼容）
+│   │   ├── client.py              # 异步 LLM 客户端 + 工具调用
 │   │   ├── context.py             # L1 上下文 → OpenAI 消息格式
 │   │   └── tools.py               # Capability → OpenAI function schema
+│   ├── tools/
+│   │   ├── __init__.py            # ToolRegistry — 可插拔工具系统
+│   │   └── sticker.py             # send_sticker 贴纸工具
 │   └── storage/
-│       ├── jsonl_store.py         # JSONL 事实存储（只追加）
-│       └── sqlite_store.py        # SQLite + FTS5 全文检索
+│       ├── jsonl_store.py         # JSONL 只追加事实存储
+│       └── sqlite_store.py        # SQLite + FTS5 + 贴纸库
 ├── config/
-│   ├── default.yaml               # 共享默认值（提交 git，无秘密）
-│   ├── dev.yaml                   # 开发环境
-│   ├── prod.yaml                  # 生产环境
-│   ├── local.yaml                 # 个人配置（gitignore）
+│   ├── default.yaml               # 基础配置（提交 git）
+│   ├── dev.yaml                   # 开发环境覆盖（提交 git）
+│   ├── prod.yaml                  # 生产环境覆盖（提交 git）
+│   ├── local.yaml                 # 个人覆盖（gitignore）
 │   └── workspace/
-│       ├── agent.md               # 行为规则、执行契约
-│       ├── soul.md                # 人格定义
+│       ├── agent.md               # 执行契约
+│       ├── soul.md                # 人格池（6 种 Mortis 人格）
 │       ├── user.md                # 用户画像
 │       └── tools.md               # 可用工具
 ├── tests/
@@ -77,50 +78,81 @@ mortis-mutsumi-bot/
 │   ├── test_integration.py
 │   ├── test_llm.py
 │   └── test_runtime.py
-├── pyproject.toml
 ├── TODO.md                        # 架构设计文档
-├── README.md                      # English version
+├── README.md                      # 英文版本
 └── README_CN.md                   # 中文版本
 ```
 
 ## 数据流
 
 ```
-Telegram Update → Event (Pydantic) → EventBus ─┬→ JSONL 存储（永久）
-                                                 ├→ SQLite 存储（FTS5）
-                                                 └→ Agent Runtime
+Telegram Update → Event (Pydantic) → EventBus ─┬→ JSONL（永久存储）
+                                                 ├→ SQLite + FTS5（搜索）
+                                                 ├→ 贴纸库
+                                                 └→ Agent 运行时
                                                        ↓
-                                                  触发？（mention/keyword/random）
+                                                  触发？（mention / keyword / random）
                                                        ↓
-                                                  构建上下文 + workspace/*.md
+                                                  上下文 + workspace/*.md
                                                        ↓
-                                                  LLM (DeepSeek) → 流式回复
+                                                  LLM + tools → 流式回复 + 贴纸
 ```
 
 ## 配置
 
 | 文件 | 用途 |
 |---|---|
-| `config/default.yaml` | 共享默认值（提交 git，无秘密） |
-| `config/dev.yaml` | 开发环境 |
-| `config/prod.yaml` | 生产环境 |
+| `config/default.yaml` | 基础配置（提交 git，无秘密） |
+| `config/dev.yaml` | 开发环境覆盖 |
+| `config/prod.yaml` | 生产环境覆盖 |
 | `config/local.yaml` | 个人覆盖（gitignore） |
-| `config/workspace/*.md` | Agent 人格与行为（提交 git） |
+| `config/workspace/*.md` | Agent 人格（提交 git） |
 
-环境变量（`${VAR}`）在加载时自动解析。
+配置使用 deep merge：先加载 `default.yaml`，再加载 `--config` 指定的文件覆盖差异字段。`${ENV_VAR}` 在加载时自动解析。
 
 ## 人格系统
 
-编辑 `config/workspace/` 下的文件来塑造 Agent 的行为：
+编辑 `config/workspace/` 文件来塑造 Agent：
 
 | 文件 | 用途 |
 |---|---|
 | `agent.md` | 执行契约 — 如何阅读上下文、决策、回复 |
-| `soul.md` | 人格池 — 6 种 Mortis 人格及语气规则 |
+| `soul.md` | 6 种 Mortis 人格及语气规则，随机选择 |
 | `user.md` | 用户画像 — bot 在和谁说话 |
 | `tools.md` | 可用工具和能力 |
 
-修改后 `/restart` 生效。`/new` 命令清空聊天上下文，不重载人格。
+`/restart` 重新加载所有 workspace 文件。`/new` 仅清空聊天上下文。
+
+## LLM 功能
+
+- **流式输出**: 原生 `sendMessageDraft`（Bot API 9.5+）— 平滑动画草稿
+- **工具调用**: LLM 可调用 `send_sticker` 及其他已注册工具
+- **思考模式**: 可配置 `thinking_enabled` + `reasoning_effort`（high/max）
+- **上下文**: 富文本记录（角色、名字、回复链），bot 自我追踪
+- **余额**: `/model` 显示 DeepSeek 账户余额和可用模型
+
+## 贴纸系统
+
+- 收到的贴纸自动记录到 `stickers` 表（file_id, emoji, set_name, type）
+- `get_stickers_by_emoji("😊")` → 按使用次数返回匹配贴纸
+- LLM 工具 `send_sticker(emoji)` → 查数据库 → 通过 `sendSticker` 发送
+- 基于氛围：LLM 根据对话情绪选择合适的 emoji
+
+## 工具系统
+
+`mortis/tools/` 中的可插拔工具系统。添加工具只需三步：
+
+```python
+# 1. mortis/tools/my_tool.py
+MY_SCHEMA = {"type": "function", "function": {...}}
+def make_executor(deps):
+    async def execute(**kwargs): ...
+
+# 2. main.py
+tool_registry.register("my_tool", MY_SCHEMA, make_executor(...))
+```
+
+LLM 自动看到所有已注册的工具并可调用。
 
 ## 运行测试
 
@@ -131,20 +163,20 @@ uv run pytest
 ## 更新日志
 
 ### 2026-06-22
-- **LLM**: DeepSeek V4 Flash 集成，支持流式回复
-- **人格**: nanobot 风格 workspace markdown 文件（agent/soul/user/tools）
+- **LLM**: DeepSeek V4 Flash 集成，支持流式、工具调用、思考模式
+- **流式**: 原生 `sendMessageDraft` — 平滑动画草稿
+- **工具**: 可插拔工具系统，`send_sticker` 氛围贴纸
+- **贴纸**: 贴纸库，emoji 索引搜索，自动从聊天中收录
+- **配置**: Deep merge — 环境配置只覆盖差异，不重复
+- **上下文**: 富文本记录（角色、名字、回复链），bot 自我追踪
 - **命令**: `/tg_id`、`/new`、`/model`、`/restart`、`/status`、`/help`、`/capabilities`
-- **上下文**: 按聊天持久化 JSONL，重启不丢失
-- **权限**: 用户级管理员访问控制
-- **配置**: 多环境（dev/prod/local）支持，环境变量替换
-- **存储**: JSONL 事件存储 + SQLite FTS5 全文检索
-- **流式**: Token 级别 Telegram 消息编辑
+- **权限**: 用户级管理员访问控制，公开命令（`/tg_id`、`/new`）
+- **存储**: JSONL 事件 + SQLite FTS5 + 贴纸库
 
 ## TODO
 
 完整架构路线图见 [TODO.md](TODO.md)。
 
-重点待办：
 - [ ] Finance 能力（股票、黄金、外汇、加密货币）
 - [ ] Search 能力（网页、新闻搜索）
 - [ ] Render 能力（图表、流程图）
