@@ -127,6 +127,7 @@ def cli(ctx: click.Context, config_path: str | None, debug: bool) -> None:
     setup_logging(debug)
     ctx.ensure_object(dict)
     ctx.obj["config"] = load_config(config_path)
+    ctx.obj["config_path"] = config_path
 
 
 @cli.command()
@@ -134,6 +135,7 @@ def cli(ctx: click.Context, config_path: str | None, debug: bool) -> None:
 def run(ctx: click.Context) -> None:
     """Start the bot with long-polling."""
     config: MortisConfig = ctx.obj["config"]
+    config_path: str | None = ctx.obj.get("config_path")
 
     if config.bot.token.startswith("$"):
         raise click.UsageError(
@@ -178,7 +180,7 @@ def run(ctx: click.Context) -> None:
                 await tg_runtime.stop()
                 await sqlite_store.close()
 
-                config = load_config()
+                config = load_config(config_path)
                 if config.bot.token.startswith("$"):
                     logger.error(
                         "Bot token not configured after reload. "
