@@ -1,16 +1,20 @@
-"""Stream manager — periodic token flushing to Telegram editMessage."""
+"""Stream manager — debounced token flushing to Telegram editMessageText."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
+import time
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
 class StreamManager:
-    """Buffers LLM tokens and flushes to Telegram on a timer.
+    """Buffers LLM tokens and flushes to Telegram with debounce.
+
+    Edits are throttled to avoid hitting Telegram rate limits:
+    - Flushes immediately if enough time has passed since last edit
+    - Otherwise buffers and waits until finish()
 
     Usage:
         mgr = StreamManager(telegram_cap, chat_id, interval_ms=500)
@@ -32,30 +36,23 @@ class StreamManager:
         self._buffer: list[str] = []
         self._message_id: int | None = None
         self._sent_text = ""
-        self._flush_task: asyncio.Task | None = None
-        self._running = False
+        self._last_edit = 0.0
 
     async def start(self) -> None:
-        """Send the initial placeholder and start periodic flushing."""
+        """Send the initial placeholder message."""
         result = await self._telegram.call(
             "sendMessage",
             chat_id=self._chat_id,
             text="…",
         )
         self._message_id = result["message_id"]
-        self._running = True
-        self._flush_task = asyncio.create_task(self._periodic_flush())
+        self._last_edit = time.monotonic()
 
     async def feed(self, token: str) -> None:
-        """Feed a token into the buffer."""
+        """Feed a token; flush if debounce interval has elapsed."""
         self._buffer.append(token)
-
-    async def _periodic_flush(self) -> None:
-        """Flush buffered tokens every interval_ms."""
-        while self._running:
-            await asyncio.sleep(self._interval)
-            if self._buffer:
-                await self._do_flush()
+        if time.monotonic() - self._last_edit >= self._interval:
+            await self._do_flush()
 
     async def _do_flush(self) -> None:
         """Send buffered tokens to Telegram."""
@@ -63,6 +60,7 @@ class StreamManager:
             return
         self._sent_text += "".join(self._buffer)
         self._buffer.clear()
+        self._last_edit = time.monotonic()
         try:
             await self._telegram.call(
                 "editMessageText",
@@ -74,18 +72,8 @@ class StreamManager:
             logger.exception("Failed to edit stream message")
 
     async def finish(self) -> str:
-        """Stop periodic flush, send remaining tokens, return final text."""
-        self._running = False
-        if self._flush_task:
-            self._flush_task.cancel()
-            try:
-                await self._flush_task
-            except asyncio.CancelledError:
-                pass
-
-        # Final flush of remaining tokens
+        """Flush remaining tokens and return final text."""
         await self._do_flush()
-
         final = self._sent_text
         if not final.strip():
             try:
