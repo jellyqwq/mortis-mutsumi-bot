@@ -70,6 +70,13 @@ def build_runtime(
 
     # --- LLM Client ---
     llm_client = None
+    system_prompt = build_system_prompt(config.llm)
+    if not system_prompt:
+        logger.warning(
+            "System prompt is empty! Check system_prompt_files in config. "
+            "LLM will respond as base model without personality."
+        )
+
     if not config.llm.api_key.startswith("$"):
         try:
             llm_client = LLMClient(config.llm)
@@ -85,7 +92,7 @@ def build_runtime(
         capability_registry=registry,
         restart_event=restart_event,
         llm_client=llm_client,
-        system_prompt=build_system_prompt(config.llm),
+        system_prompt=system_prompt,
         stream_enabled=config.stream.enabled,
         stream_interval_ms=config.stream.update_interval_ms,
         trigger_on_mention=config.agent.trigger_on_mention,
