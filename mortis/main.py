@@ -13,7 +13,7 @@ import signal
 import click
 import structlog
 
-from mortis.config import MortisConfig, load_config
+from mortis.config import MortisConfig, build_system_prompt, load_config
 from mortis.core.eventbus import EventBus
 from mortis.core.runtime import TelegramRuntime
 from mortis.storage.jsonl_store import JsonlStore
@@ -85,7 +85,7 @@ def build_runtime(
         capability_registry=registry,
         restart_event=restart_event,
         llm_client=llm_client,
-        system_prompt=config.llm.system_prompt,
+        system_prompt=build_system_prompt(config.llm),
         stream_enabled=config.stream.enabled,
         stream_interval_ms=config.stream.update_interval_ms,
         trigger_on_mention=config.agent.trigger_on_mention,

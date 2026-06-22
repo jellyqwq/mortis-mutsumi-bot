@@ -27,6 +27,11 @@ llm:
   api_key: "${DEEPSEEK_API_KEY}"
   api_base: "https://api.deepseek.com"
   system_prompt: "You are Mortis, a helpful assistant in a Telegram group. Keep responses concise and natural."
+  system_prompt_files:
+    - "config/agent.md"
+    - "config/soul.md"
+    - "config/user.md"
+    - "config/tools.md"
   max_tokens: 2048
   temperature: 0.7
 
