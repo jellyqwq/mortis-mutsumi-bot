@@ -324,13 +324,18 @@ class AgentRuntime:
             if kw.lower() in text:
                 return f"keyword:{kw}"
 
+        # Check reply to bot's own message
+        raw_msg = event.raw_update.get("message", {})
+        reply_to = raw_msg.get("reply_to_message", {})
+        if reply_to.get("from", {}).get("username", "").lower() == self._bot_username:
+            return "reply"
+
         # Check @mention
         if self._trigger_on_mention:
             mention = f"@{self._bot_username}"
             if mention in text:
                 return "mention"
             # Also check Telegram entities for structured mentions
-            raw_msg = event.raw_update.get("message", {})
             for entity in raw_msg.get("entities", []):
                 if entity.get("type") == "mention":
                     offset = entity.get("offset", 0)
