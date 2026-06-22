@@ -29,6 +29,15 @@ logger = structlog.get_logger()
 def setup_logging(debug: bool = False) -> None:
     """Configure structured logging."""
     level = logging.DEBUG if debug else logging.INFO
+
+    # Standard logging — catch all module-level loggers
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s [%(levelname)-5s] %(name)s: %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+    # Structured logging — for structlog users
     structlog.configure(
         wrapper_class=structlog.make_filtering_bound_logger(level),
         processors=[
