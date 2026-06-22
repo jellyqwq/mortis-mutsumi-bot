@@ -6,4 +6,3 @@ data/
 .env
 .venv/
 uv.lock
-config/local.yaml

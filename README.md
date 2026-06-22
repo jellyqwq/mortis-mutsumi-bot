@@ -18,16 +18,11 @@ uv run mortis run
 ## Dev / Prod
 
 ```bash
-# Dev (separate bot token, data dir, system prompt)
+# Dev
 uv run mortis --config config/dev.yaml run
 
 # Prod
 uv run mortis --config config/prod.yaml run
-
-# Local (gitignored, store personal IDs here)
-cp config/local.yaml.example config/local.yaml
-# edit config/local.yaml with your chat IDs, admin IDs, etc.
-uv run mortis --config config/local.yaml run
 ```
 
 ## Commands
@@ -48,7 +43,6 @@ uv run mortis --config config/local.yaml run
 | `config/default.yaml` | Shared defaults (committed, no secrets) |
 | `config/dev.yaml` | Dev environment |
 | `config/prod.yaml` | Production environment |
-| `config/local.yaml` | Personal overrides (gitignored) |
 
 Environment variables (`${VAR}`) are resolved at load time.
 
