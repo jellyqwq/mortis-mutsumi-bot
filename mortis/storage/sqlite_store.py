@@ -14,6 +14,12 @@ from mortis.core.events import Event, EventType
 
 logger = logging.getLogger(__name__)
 
+_MIGRATIONS = [
+    # Add sticker columns to existing tables
+    "ALTER TABLE telegram_messages ADD COLUMN sticker_file_id TEXT",
+    "ALTER TABLE telegram_messages ADD COLUMN sticker_emoji TEXT",
+]
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS telegram_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -26,6 +32,8 @@ CREATE TABLE IF NOT EXISTS telegram_messages (
     reply_to_message_id INTEGER,
     update_id INTEGER NOT NULL,
     event_type TEXT NOT NULL,
+    sticker_file_id TEXT,
+    sticker_emoji TEXT,
     raw_json TEXT NOT NULL
 );
 
@@ -52,6 +60,21 @@ CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON telegram_messages BEGIN
     INSERT INTO messages_fts(messages_fts, rowid, text) VALUES('delete', old.id, old.text);
     INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text);
 END;
+
+-- Sticker library
+CREATE TABLE IF NOT EXISTS stickers (
+    file_id TEXT PRIMARY KEY,
+    file_unique_id TEXT NOT NULL,
+    emoji TEXT,
+    set_name TEXT,
+    type TEXT NOT NULL DEFAULT 'regular',
+    is_animated INTEGER NOT NULL DEFAULT 0,
+    is_video INTEGER NOT NULL DEFAULT 0,
+    first_seen INTEGER NOT NULL,
+    use_count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_stickers_emoji ON stickers(emoji);
 """
 
 
@@ -68,6 +91,11 @@ class SqliteStore:
             self._db = await aiosqlite.connect(str(self._db_path))
             self._db.row_factory = aiosqlite.Row
             await self._db.executescript(_SCHEMA)
+            for migration in _MIGRATIONS:
+                try:
+                    await self._db.execute(migration)
+                except Exception:
+                    pass  # column already exists
             await self._db.commit()
             logger.info("SQLite database initialized at %s", self._db_path)
         return self._db
@@ -81,11 +109,19 @@ class SqliteStore:
             return None
 
         db = await self._ensure_db()
+
+        # Extract sticker info
+        raw_msg = event.raw_update.get("message", {})
+        sticker = raw_msg.get("sticker", {})
+        sticker_file_id = sticker.get("file_id")
+        sticker_emoji = sticker.get("emoji")
+
         cursor = await db.execute(
             """INSERT INTO telegram_messages
                (chat_id, user_id, message_id, topic_id, text, date,
-                reply_to_message_id, update_id, event_type, raw_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                reply_to_message_id, update_id, event_type,
+                sticker_file_id, sticker_emoji, raw_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 event.chat_id,
                 event.user_id,
@@ -96,9 +132,31 @@ class SqliteStore:
                 event.data.get("reply_to", {}).get("message_id"),
                 event.data.get("update_id", 0),
                 event.event_type.value,
+                sticker_file_id,
+                sticker_emoji,
                 event.model_dump_json(),
             ),
         )
+
+        # Also insert into sticker library
+        if sticker_file_id:
+            await db.execute(
+                """INSERT OR IGNORE INTO stickers
+                   (file_id, file_unique_id, emoji, set_name, type,
+                    is_animated, is_video, first_seen)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    sticker_file_id,
+                    sticker.get("file_unique_id", ""),
+                    sticker_emoji,
+                    sticker.get("set_name", ""),
+                    sticker.get("type", "regular"),
+                    int(sticker.get("is_animated", False)),
+                    int(sticker.get("is_video", False)),
+                    event.date or 0,
+                ),
+            )
+
         await db.commit()
         row_id = cursor.lastrowid
         logger.debug("Message %s inserted as row %s", event.message_id, row_id)
@@ -161,6 +219,32 @@ class SqliteStore:
             (chat_id, limit),
         )
         return [dict(row) for row in reversed(rows)]
+
+    async def get_stickers_by_emoji(
+        self,
+        emoji: str,
+        limit: int = 10,
+    ) -> list[dict]:
+        """Find stickers matching an emoji. Most-used first."""
+        db = await self._ensure_db()
+        rows = await db.execute_fetchall(
+            """SELECT file_id, file_unique_id, emoji, set_name, type,
+                      is_animated, is_video, use_count
+               FROM stickers
+               WHERE emoji = ?
+               ORDER BY use_count DESC, first_seen DESC
+               LIMIT ?""",
+            (emoji, limit),
+        )
+        return [dict(row) for row in rows]
+
+    async def get_all_sticker_emojis(self) -> list[str]:
+        """List all distinct emojis in the sticker library."""
+        db = await self._ensure_db()
+        rows = await db.execute_fetchall(
+            "SELECT DISTINCT emoji FROM stickers WHERE emoji IS NOT NULL ORDER BY emoji"
+        )
+        return [row["emoji"] for row in rows]
 
     async def close(self) -> None:
         if self._db is not None:

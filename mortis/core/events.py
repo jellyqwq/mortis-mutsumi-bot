@@ -97,6 +97,22 @@ def event_from_telegram_update(update: dict[str, Any]) -> Event:
             base["event_type"] = EventType.TOPIC_CLOSED
             return Event(raw_update=update, **base)
 
+        # Sticker message — treat emoji as text
+        sticker = msg.get("sticker")
+        if sticker:
+            base["event_type"] = EventType.MESSAGE_RECEIVED
+            base["text"] = sticker.get("emoji", "🫥")
+            base["data"]["sticker"] = {
+                "file_id": sticker.get("file_id"),
+                "file_unique_id": sticker.get("file_unique_id"),
+                "emoji": sticker.get("emoji"),
+                "set_name": sticker.get("set_name"),
+                "type": sticker.get("type", "regular"),
+                "is_animated": sticker.get("is_animated", False),
+                "is_video": sticker.get("is_video", False),
+            }
+            return Event(raw_update=update, **base)
+
         # Regular message
         base["event_type"] = EventType.MESSAGE_RECEIVED
         if msg.get("reply_to_message"):
