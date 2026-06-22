@@ -187,6 +187,11 @@ class AgentRuntime:
 
         sid = session_key(event.chat_id, topic_id)
 
+        logger.info(
+            "MSG IN — session=%s user=%s msg_id=%s text=%.200s",
+            sid, event.user_id, event.message_id, event.text or "",
+        )
+
         # Lazy-load persisted context on first access
         if sid not in self._contexts:
             self._contexts[sid] = self._load_context(sid)
@@ -467,11 +472,15 @@ class AgentRuntime:
         )
 
         if self._llm is None:
+            text = "No LLM configured. Set DEEPSEEK_API_KEY and restart."
             await self._telegram.call(
                 "sendMessage",
                 chat_id=event.chat_id,
-                text="No LLM configured. Set DEEPSEEK_API_KEY and restart.",
-                reply_to_message_id=event.message_id,
+                text=text,
+            )
+            logger.info(
+                "MSG OUT — session=%s chat=%s text=%s",
+                session_id, event.chat_id, text,
             )
             return
 
@@ -500,7 +509,6 @@ class AgentRuntime:
             self._telegram,
             event.chat_id,
             interval_ms=self._stream_interval_ms,
-            reply_to_message_id=event.message_id,
         )
         await stream.start()
         full_response: list[str] = []
@@ -512,8 +520,8 @@ class AgentRuntime:
             logger.exception("LLM streaming failed — session=%s", session_id)
         response_text = "".join(full_response)
         logger.info(
-            "LLM response — session=%s response_len=%d preview=%.200s",
-            session_id, len(response_text), response_text,
+            "MSG OUT — session=%s chat=%s len=%d text=%.200s",
+            session_id, event.chat_id, len(response_text), response_text,
         )
         await stream.finish()
 
@@ -528,15 +536,14 @@ class AgentRuntime:
             text = "Sorry, I couldn't generate a response."
 
         logger.info(
-            "LLM response — session=%s response_len=%d preview=%.200s",
-            session_id, len(text or ""), text or "",
+            "MSG OUT — session=%s chat=%s len=%d text=%.200s",
+            session_id, event.chat_id, len(text or ""), text or "",
         )
 
         await self._telegram.call(
             "sendMessage",
             chat_id=event.chat_id,
             text=text or "(no response)",
-            reply_to_message_id=event.message_id,
         )
 
     def get_context(self, session_id: str) -> list[dict[str, Any]]:

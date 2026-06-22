@@ -12,7 +12,7 @@ class StreamManager:
     """Buffers LLM tokens and flushes to Telegram at a throttled interval.
 
     Usage:
-        mgr = StreamManager(telegram_cap, chat_id, interval_ms=1000)
+        mgr = StreamManager(telegram_cap, chat_id)
         await mgr.start()
         async for token in llm_client.chat(messages):
             await mgr.feed(token)
@@ -24,11 +24,9 @@ class StreamManager:
         telegram: Any,
         chat_id: int,
         interval_ms: int = 1000,
-        reply_to_message_id: int | None = None,
     ) -> None:
         self._telegram = telegram
         self._chat_id = chat_id
-        self._reply_to = reply_to_message_id
         self._buffer: list[str] = []
         self._message_id: int | None = None
         self._sent_text = ""
@@ -39,7 +37,6 @@ class StreamManager:
             "sendMessage",
             chat_id=self._chat_id,
             text="…",
-            reply_to_message_id=self._reply_to,
         )
         self._message_id = result["message_id"]
 
