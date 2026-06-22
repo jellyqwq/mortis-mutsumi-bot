@@ -482,13 +482,18 @@ class AgentRuntime:
             current_user_id=event.user_id or 0,
         )
 
+        logger.info(
+            "LLM request — session=%s system_prompt_len=%d context_msgs=%d total_msgs=%d",
+            session_id, len(self._system_prompt), len(context), len(messages),
+        )
+
         if self._stream_enabled:
-            await self._stream_reply(event, messages)
+            await self._stream_reply(event, messages, session_id)
         else:
-            await self._complete_reply(event, messages)
+            await self._complete_reply(event, messages, session_id)
 
     async def _stream_reply(
-        self, event: Event, messages: list[dict[str, Any]]
+        self, event: Event, messages: list[dict[str, Any]], session_id: str
     ) -> None:
         """Stream LLM response token-by-token."""
         stream = StreamManager(
@@ -498,22 +503,34 @@ class AgentRuntime:
             reply_to_message_id=event.message_id,
         )
         await stream.start()
+        full_response: list[str] = []
         try:
             async for token in self._llm.chat(messages):
+                full_response.append(token)
                 await stream.feed(token)
         except Exception:
-            logger.exception("LLM streaming failed")
+            logger.exception("LLM streaming failed — session=%s", session_id)
+        response_text = "".join(full_response)
+        logger.info(
+            "LLM response — session=%s response_len=%d preview=%.200s",
+            session_id, len(response_text), response_text,
+        )
         await stream.finish()
 
     async def _complete_reply(
-        self, event: Event, messages: list[dict[str, Any]]
+        self, event: Event, messages: list[dict[str, Any]], session_id: str
     ) -> None:
         """Get full LLM response and send in one message."""
         try:
             text = await self._llm.chat_complete(messages)
         except Exception:
-            logger.exception("LLM completion failed")
+            logger.exception("LLM completion failed — session=%s", session_id)
             text = "Sorry, I couldn't generate a response."
+
+        logger.info(
+            "LLM response — session=%s response_len=%d preview=%.200s",
+            session_id, len(text or ""), text or "",
+        )
 
         await self._telegram.call(
             "sendMessage",
