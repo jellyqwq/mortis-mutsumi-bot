@@ -26,7 +26,7 @@ llm:
   model: "deepseek-v4-flash"
   api_key: "${DEEPSEEK_API_KEY}"
   api_base: "https://api.deepseek.com"
-  system_prompt: "You are Mortis, a helpful assistant in a Telegram group. Keep responses concise and natural."
+  system_prompt: ""
   system_prompt_files:
     - "config/agent.md"
     - "config/soul.md"

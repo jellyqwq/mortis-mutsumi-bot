@@ -45,7 +45,7 @@ class LLMConfig(BaseModel):
     model: str = "deepseek-v4-flash"
     api_key: str = "${DEEPSEEK_API_KEY}"
     api_base: str = "https://api.deepseek.com"
-    system_prompt: str = "You are Mortis, a helpful assistant in a Telegram group. Keep responses concise and natural."
+    system_prompt: str = ""
     system_prompt_files: list[str] = []
     max_tokens: int = 2048
     temperature: float = 0.7
@@ -53,7 +53,7 @@ class LLMConfig(BaseModel):
 
 def build_system_prompt(config: LLMConfig) -> str:
     """Build the full system prompt from base text and optional markdown files."""
-    parts = [config.system_prompt]
+    parts = [config.system_prompt] if config.system_prompt else []
     for file_path in config.system_prompt_files:
         try:
             with open(file_path) as f:
