@@ -215,6 +215,16 @@ class AgentRuntime:
                 sid, trigger_reason, event.text,
             )
             await self._handle_trigger(event, sid)
+        else:
+            logger.info(
+                "MSG IGNORED — session=%s chat=%s user=%s "
+                "mention=%s keywords=%s random=%.3f whitelist=%s text=%.100s",
+                sid, event.chat_id, event.user_id,
+                self._trigger_on_mention, self._trigger_keywords,
+                self._random_reply_rate,
+                sorted(self._allowed_chats) if self._allowed_chats else "all",
+                event.text or "",
+            )
 
     async def _try_command(self, event: Event, session_id: str) -> bool:
         """Check if the message is a /command and route it.
