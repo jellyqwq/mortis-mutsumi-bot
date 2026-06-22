@@ -192,6 +192,10 @@ class AgentRuntime:
             sid, event.user_id, event.message_id, event.text or "",
         )
 
+        # Commands — checked first, don't add to context
+        if await self._try_command(event, sid):
+            return
+
         # Lazy-load persisted context on first access
         if sid not in self._contexts:
             self._contexts[sid] = self._load_context(sid)
@@ -202,10 +206,6 @@ class AgentRuntime:
         if len(ctx) > self._context_size:
             self._contexts[sid] = ctx[-self._context_size:]
         self._save_context(sid, self._contexts[sid])
-
-        # Commands — checked first, before triggers
-        if await self._try_command(event, sid):
-            return
 
         # Check if we should respond
         trigger_reason = self._should_respond(event)
