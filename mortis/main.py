@@ -116,6 +116,7 @@ def build_runtime(
         admin_user_ids=config.agent.admin_user_ids,
         context_size=config.agent.context_size,
         context_dir=config.agent.context_dir,
+        sqlite_path=config.storage.sqlite_path,
     )
 
     # --- Telegram Runtime ---

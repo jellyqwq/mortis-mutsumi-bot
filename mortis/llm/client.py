@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -14,6 +16,13 @@ from mortis.config import LLMConfig
 logger = logging.getLogger(__name__)
 
 
+@dataclass
+class ChatResponse:
+    """Result from a chat completion with optional tool calls."""
+    text: str = ""
+    tool_calls: list[dict] = field(default_factory=list)
+
+
 class LLMClient:
     """Async LLM client for OpenAI-compatible APIs.
 
@@ -21,6 +30,7 @@ class LLMClient:
         client = LLMClient(config)
         async for token in client.chat(messages):
             print(token, end="")
+        response = await client.chat_with_tools(messages, tools)
     """
 
     def __init__(self, config: LLMConfig) -> None:
@@ -143,3 +153,49 @@ class LLMClient:
 
         response = await self._client.chat.completions.create(**kwargs)
         return response.choices[0].message.content or ""
+
+    async def chat_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+    ) -> ChatResponse:
+        """Non-streaming chat with tool support.
+
+        Returns ChatResponse with text and optional tool_calls.
+        Caller should execute tool_calls and re-invoke if needed.
+        """
+        kwargs: dict[str, Any] = {
+            "model": self._model,
+            "messages": messages,
+            "max_tokens": self._max_tokens,
+            "temperature": self._temperature,
+            "stream": False,
+        }
+        if tools:
+            kwargs["tools"] = tools
+        extra = self._build_extra_body()
+        if extra:
+            kwargs["extra_body"] = extra
+        if self._thinking_enabled:
+            kwargs["reasoning_effort"] = self._reasoning_effort
+
+        response = await self._client.chat.completions.create(**kwargs)
+        message = response.choices[0].message
+
+        tool_calls = []
+        if message.tool_calls:
+            for tc in message.tool_calls:
+                try:
+                    args = json.loads(tc.function.arguments)
+                except (json.JSONDecodeError, AttributeError):
+                    args = {}
+                tool_calls.append({
+                    "id": tc.id,
+                    "name": tc.function.name,
+                    "arguments": args,
+                })
+
+        return ChatResponse(
+            text=message.content or "",
+            tool_calls=tool_calls,
+        )
