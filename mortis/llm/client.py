@@ -40,6 +40,19 @@ class LLMClient:
     def model(self) -> str:
         return self._model
 
+    @property
+    def config_info(self) -> dict[str, Any]:
+        """Return LLM config for display in /model."""
+        info: dict[str, Any] = {
+            "temperature": self._temperature,
+            "max_tokens": self._max_tokens,
+        }
+        if "deepseek" in self._api_base:
+            info["thinking_enabled"] = self._thinking_enabled
+            if self._thinking_enabled:
+                info["reasoning_effort"] = self._reasoning_effort
+        return info
+
     def _build_extra_body(self) -> dict:
         """Build extra_body for DeepSeek-specific parameters."""
         extra: dict = {}

@@ -402,7 +402,14 @@ class AgentRuntime:
             if telegram is None:
                 return
             if agent._llm is not None:
-                lines = [f"Current: {agent._llm.model}"]
+                info = agent._llm.config_info
+                lines = [
+                    f"Model: {agent._llm.model}",
+                    f"Temperature: {info['temperature']}",
+                    f"Max tokens: {info['max_tokens']}",
+                ]
+                if info.get("thinking_enabled"):
+                    lines.append(f"Thinking: on (effort={info['reasoning_effort']})")
                 balance = await agent._llm.get_balance()
                 if balance:
                     lines.append(f"Balance: {balance}")
