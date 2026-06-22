@@ -50,6 +50,8 @@ class LLMConfig(BaseModel):
     system_prompt_files: list[str] = []
     max_tokens: int = 2048
     temperature: float = 0.7
+    thinking_enabled: bool = False
+    reasoning_effort: str = "high"  # "high" or "max"
 
 
 def build_system_prompt(config: LLMConfig) -> str:

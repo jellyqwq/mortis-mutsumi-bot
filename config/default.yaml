@@ -10,7 +10,7 @@ runtime:
 
 stream:
   enabled: true
-  update_interval_ms: 1000
+  update_interval_ms: 500
 
 agent:
   trigger_on_mention: true       # respond to @bot_username
@@ -35,6 +35,8 @@ llm:
     - "config/workspace/tools.md"
   max_tokens: 2048
   temperature: 0.7
+  thinking_enabled: false
+  reasoning_effort: "high"  # "high" or "max"
 
 storage:
   data_dir: "data"

@@ -29,6 +29,8 @@ class LLMClient:
         self._api_base = config.api_base
         self._max_tokens = config.max_tokens
         self._temperature = config.temperature
+        self._thinking_enabled = config.thinking_enabled
+        self._reasoning_effort = config.reasoning_effort
         self._client = AsyncOpenAI(
             api_key=config.api_key,
             base_url=f"{config.api_base}/v1",
@@ -37,6 +39,13 @@ class LLMClient:
     @property
     def model(self) -> str:
         return self._model
+
+    def _build_extra_body(self) -> dict:
+        """Build extra_body for DeepSeek-specific parameters."""
+        extra: dict = {}
+        if self._thinking_enabled:
+            extra["thinking"] = {"type": "enabled"}
+        return extra
 
     async def get_balance(self) -> str | None:
         """Query DeepSeek account balance. Returns None for non-DeepSeek providers."""
@@ -82,13 +91,20 @@ class LLMClient:
         Yields:
             Text tokens as they arrive.
         """
-        stream = await self._client.chat.completions.create(
-            model=self._model,
-            messages=messages,
-            max_tokens=self._max_tokens,
-            temperature=self._temperature,
-            stream=True,
-        )
+        kwargs: dict[str, Any] = {
+            "model": self._model,
+            "messages": messages,
+            "max_tokens": self._max_tokens,
+            "temperature": self._temperature,
+            "stream": True,
+        }
+        extra = self._build_extra_body()
+        if extra:
+            kwargs["extra_body"] = extra
+        if self._thinking_enabled:
+            kwargs["reasoning_effort"] = self._reasoning_effort
+
+        stream = await self._client.chat.completions.create(**kwargs)
         async for chunk in stream:
             delta = chunk.choices[0].delta if chunk.choices else None
             if delta and delta.content:
@@ -99,11 +115,18 @@ class LLMClient:
         messages: list[dict[str, Any]],
     ) -> str:
         """Non-streaming chat completion. Returns the full response."""
-        response = await self._client.chat.completions.create(
-            model=self._model,
-            messages=messages,
-            max_tokens=self._max_tokens,
-            temperature=self._temperature,
-            stream=False,
-        )
+        kwargs = {
+            "model": self._model,
+            "messages": messages,
+            "max_tokens": self._max_tokens,
+            "temperature": self._temperature,
+            "stream": False,
+        }
+        extra = self._build_extra_body()
+        if extra:
+            kwargs["extra_body"] = extra
+        if self._thinking_enabled:
+            kwargs["reasoning_effort"] = self._reasoning_effort
+
+        response = await self._client.chat.completions.create(**kwargs)
         return response.choices[0].message.content or ""
