@@ -67,6 +67,7 @@ class AgentRuntime:
         context_size: int = 20,
         context_dir: str = "data/contexts",
         sqlite_path: str = "data/mortis.db",
+        tool_registry: Any = None,
     ) -> None:
         self._event_bus = event_bus
         self._bot_username = bot_username.lower()
@@ -85,6 +86,7 @@ class AgentRuntime:
         self._context_size = context_size
         self._context_dir = context_dir
         self._sqlite_path = sqlite_path
+        self._tool_registry = tool_registry
         self._start_time = time.monotonic()
 
         # Commands that don't require admin (always public)
@@ -575,16 +577,16 @@ class AgentRuntime:
             self._save_context(session_id, self._contexts[session_id])
 
     def _build_tools(self) -> list[dict[str, Any]]:
-        """Build OpenAI tool definitions for registered capabilities."""
+        """Build OpenAI tool definitions from tool registry + capabilities."""
         from mortis.llm.tools import capability_to_tool_schema
         tools = []
+        if self._tool_registry is not None:
+            tools.extend(self._tool_registry.get_schemas())
         if self._registry is not None:
             for name in self._registry.list_all():
                 cap = self._registry.get(name)
                 if cap:
                     tools.append(capability_to_tool_schema(cap))
-        # Also add sticker tool if sticker DB is available
-        tools.append(_STICKER_TOOL)
         return tools
 
     async def _execute_tool(self, tool_call: dict, event: Event) -> None:
@@ -592,9 +594,16 @@ class AgentRuntime:
         name = tool_call["name"]
         args = tool_call.get("arguments", {})
 
-        if name == "send_sticker":
-            await _execute_send_sticker(self, args, event)
-        elif self._registry is not None:
+        # Try tool registry first
+        if self._tool_registry is not None:
+            try:
+                await self._tool_registry.execute(name, chat_id=event.chat_id, **args)
+                return
+            except KeyError:
+                pass  # not in tool registry, try capability registry
+
+        # Fall back to capability registry
+        if self._registry is not None:
             cap = self._registry.get(name)
             if cap:
                 try:
@@ -674,64 +683,3 @@ async def _cmd_tg_id(event: Event, telegram: Any) -> None:
         ),
         parse_mode="MarkdownV2",
     )
-
-
-# --- Sticker tool ---
-
-_STICKER_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "send_sticker",
-        "description": (
-            "Send a Telegram sticker that matches the current conversation mood. "
-            "Use this to express emotions visually after a text reply. "
-            "Choose an emoji that reflects the emotional tone: "
-            "😊 for happy, 😢 for sad, 😡 for angry, 🥒 for playful/mortis, "
-            "😱 for shocked, 🎉 for celebration, 💀 for dark humor."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "emoji": {
-                    "type": "string",
-                    "description": "A single emoji representing the mood to match stickers against",
-                },
-            },
-            "required": ["emoji"],
-        },
-    },
-}
-
-
-async def _execute_send_sticker(agent: Any, args: dict, event: Any) -> None:
-    """Query the sticker library and send a matching sticker."""
-    emoji = args.get("emoji", "")
-    if not emoji:
-        return
-
-    telegram = agent._telegram
-    # The sqlite_store is not directly accessible from AgentRuntime.
-    # We create a temporary connection to query stickers.
-    from mortis.storage.sqlite_store import SqliteStore
-
-    # Use the same db path as configured
-    store = SqliteStore(agent._sqlite_path)
-    try:
-        stickers = await store.get_stickers_by_emoji(emoji, limit=1)
-        if stickers:
-            sticker = stickers[0]
-            await telegram.call(
-                "sendSticker",
-                chat_id=event.chat_id,
-                sticker=sticker["file_id"],
-            )
-            logger.info(
-                "STICKER SENT — emoji=%s file_id=%.30s...",
-                emoji, sticker["file_id"],
-            )
-        else:
-            logger.info("No sticker found for emoji=%s", emoji)
-    except Exception:
-        logger.exception("Failed to send sticker for emoji=%s", emoji)
-    finally:
-        await store.close()

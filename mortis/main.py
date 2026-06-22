@@ -22,6 +22,8 @@ from mortis.capabilities.registry import CapabilityRegistry
 from mortis.capabilities.telegram import TelegramCapability
 from mortis.agent.runtime import AgentRuntime
 from mortis.llm.client import LLMClient
+from mortis.tools import ToolRegistry
+from mortis.tools.sticker import STICKER_SCHEMA, make_sticker_executor
 
 logger = structlog.get_logger()
 
@@ -98,6 +100,14 @@ def build_runtime(
         except Exception:
             logger.warning("LLM client not available — bot will run without AI replies")
 
+    # --- Tool Registry ---
+    tool_registry = ToolRegistry()
+    tool_registry.register(
+        "send_sticker",
+        STICKER_SCHEMA,
+        make_sticker_executor(telegram_cap, config.storage.sqlite_path),
+    )
+
     # --- Agent Runtime ---
     agent = AgentRuntime(
         event_bus=event_bus,
@@ -117,6 +127,7 @@ def build_runtime(
         context_size=config.agent.context_size,
         context_dir=config.agent.context_dir,
         sqlite_path=config.storage.sqlite_path,
+        tool_registry=tool_registry,
     )
 
     # --- Telegram Runtime ---
