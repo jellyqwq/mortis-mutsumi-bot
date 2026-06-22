@@ -1,0 +1,477 @@
+"""Agent Runtime — session management, commands, LLM, and trigger detection.
+
+Manages per-session context windows, handles /commands, calls the LLM
+for AI-generated replies, and determines when the agent should respond.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import time
+from collections import defaultdict
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from mortis.core.eventbus import EventBus
+from mortis.core.events import Event, EventType
+from mortis.core.streaming import StreamManager
+from mortis.llm.context import build_messages
+from mortis import __version__
+
+logger = logging.getLogger(__name__)
+
+# Command handler: receives (event, telegram_capability) and returns nothing
+CommandHandler = Callable[[Event, Any], Awaitable[None]]
+
+
+def session_key(chat_id: int, topic_id: int | None = None) -> str:
+    """Build a session key from chat and optional topic.
+
+    Formats:
+        private:<chat_id>
+        group:<chat_id>
+        group:<chat_id>:<topic_id>
+    """
+    if topic_id:
+        return f"group:{chat_id}:{topic_id}"
+    if chat_id < 0:
+        return f"group:{chat_id}"
+    return f"private:{chat_id}"
+
+
+class AgentRuntime:
+    """Agent runtime that manages sessions, commands, and trigger detection.
+
+    Subscribes to the EventBus and maintains per-session context
+    windows (L1: last N messages). Supports /commands (checked before
+    triggers) and trigger detection (mention, keyword, random).
+    """
+
+    def __init__(
+        self,
+        event_bus: EventBus,
+        bot_username: str = "mortis_bot",
+        telegram_capability: Any = None,
+        capability_registry: Any = None,
+        restart_event: asyncio.Event | None = None,
+        trigger_on_mention: bool = True,
+        trigger_keywords: list[str] | None = None,
+        random_reply_rate: float = 0.0,
+        allowed_chats: list[int] | None = None,
+        admin_user_ids: list[int] | None = None,
+        llm_client: Any = None,
+        system_prompt: str = "",
+        stream_enabled: bool = True,
+        stream_interval_ms: int = 1000,
+        context_size: int = 20,
+    ) -> None:
+        self._event_bus = event_bus
+        self._bot_username = bot_username.lower()
+        self._telegram = telegram_capability
+        self._registry = capability_registry
+        self._restart_event = restart_event
+        self._llm = llm_client
+        self._system_prompt = system_prompt
+        self._stream_enabled = stream_enabled
+        self._stream_interval_ms = stream_interval_ms
+        self._trigger_on_mention = trigger_on_mention
+        self._trigger_keywords = [kw.lower() for kw in (trigger_keywords or [])]
+        self._random_reply_rate = random_reply_rate
+        self._allowed_chats: set[int] = set(allowed_chats or [])
+        self._admin_user_ids: set[int] = set(admin_user_ids or [])
+        self._context_size = context_size
+        self._start_time = time.monotonic()
+
+        # Commands that don't require admin (always public)
+        self._public_commands: set[str] = {"tg_id"}
+
+        # Command handlers: name -> (handler, description)
+        self._commands: dict[str, tuple[CommandHandler, str]] = {}
+
+        # Per-session message buffers
+        self._contexts: dict[str, list[dict[str, Any]]] = defaultdict(list)
+
+        # Register built-in commands
+        self._register_builtin_commands()
+
+        # Subscribe to message events
+        self._event_bus.subscribe(self._on_message, EventType.MESSAGE_RECEIVED)
+        self._event_bus.subscribe(self._on_message, EventType.MESSAGE_EDITED)
+
+    def register_command(
+        self, name: str, handler: CommandHandler, description: str = ""
+    ) -> None:
+        """Register a /command handler.
+
+        `name` should be the command without slash (e.g. "chat_id" for /chat_id).
+        `description` is shown in the Telegram command menu.
+        """
+        self._commands[name] = (handler, description)
+        logger.info("Registered command: /%s — %s", name, description)
+
+    async def sync_telegram_commands(self) -> None:
+        """Push registered commands to Telegram via setMyCommands."""
+        if self._telegram is None:
+            return
+        commands = [
+            {"command": name, "description": desc}
+            for name, (_, desc) in self._commands.items()
+        ]
+        await self._telegram.call("setMyCommands", commands=commands)
+        logger.info("Synced %d commands to Telegram", len(commands))
+
+    def _register_builtin_commands(self) -> None:
+        self.register_command("tg_id", _cmd_tg_id, "Show chat ID and user ID")
+        self.register_command("status", self._make_cmd_status(), "Bot status and uptime")
+        self.register_command("help", self._make_cmd_help(), "List all commands")
+        self.register_command("capabilities", self._make_cmd_capabilities(), "List capabilities")
+        self.register_command("model", self._make_cmd_model(), "Show current AI model")
+        self.register_command("restart", self._make_cmd_restart(), "Reload config and restart bot")
+
+    async def _on_message(self, event: Event) -> None:
+        """Handle an incoming message event."""
+        if event.chat_id is None:
+            return
+
+        # Build message record for context
+        msg = {
+            "user_id": event.user_id,
+            "message_id": event.message_id,
+            "text": event.text or "",
+            "date": event.date,
+        }
+
+        # Determine session
+        topic_id = None
+        chat_data = event.data.get("chat", {})
+        if chat_data.get("is_forum") or chat_data.get("is_topic_message"):
+            topic_id = event.data.get("message_thread_id")
+
+        sid = session_key(event.chat_id, topic_id)
+
+        # Append to context, trim to window size
+        ctx = self._contexts[sid]
+        ctx.append(msg)
+        if len(ctx) > self._context_size:
+            self._contexts[sid] = ctx[-self._context_size:]
+
+        # Commands — checked first, before triggers
+        if await self._try_command(event, sid):
+            return
+
+        # Check if we should respond
+        trigger_reason = self._should_respond(event)
+        if trigger_reason:
+            logger.info(
+                "Triggered in session %s (reason=%s): %s",
+                sid, trigger_reason, event.text,
+            )
+            await self._handle_trigger(event, sid)
+
+    async def _try_command(self, event: Event, session_id: str) -> bool:
+        """Check if the message is a /command and route it.
+
+        Returns True if a command was handled, False otherwise.
+        """
+        text = (event.text or "").strip()
+        if not text.startswith("/"):
+            return False
+
+        # Parse command name (handle /cmd@bot_username format)
+        cmd_part = text.split()[0][1:]  # remove leading /
+        if "@" in cmd_part:
+            cmd_name, _, cmd_bot = cmd_part.partition("@")
+            if cmd_bot.lower() != self._bot_username:
+                return False  # command for a different bot
+        else:
+            cmd_name = cmd_part
+
+        entry = self._commands.get(cmd_name)
+        if entry is None:
+            return False
+        handler, _ = entry
+
+        # Admin check: /tg_id is public, other commands require admin
+        if cmd_name not in self._public_commands:
+            if event.user_id not in self._admin_user_ids:
+                logger.info(
+                    "Command /%s denied for non-admin user %s",
+                    cmd_name, event.user_id,
+                )
+                if self._telegram is not None:
+                    try:
+                        await self._telegram.call(
+                            "sendMessage",
+                            chat_id=event.chat_id,
+                            text=f"/{cmd_name} requires admin privileges.",
+                        )
+                    except Exception:
+                        pass
+                return True
+
+        logger.info(
+            "Command /%s in session %s from user %s",
+            cmd_name, session_id, event.user_id,
+        )
+        try:
+            await handler(event, self._telegram)
+        except Exception as exc:
+            logger.exception("Command /%s failed", cmd_name)
+            if self._telegram is not None:
+                try:
+                    await self._telegram.call(
+                        "sendMessage",
+                        chat_id=event.chat_id,
+                        text=f"/{cmd_name} failed: {exc}",
+                    )
+                except Exception:
+                    logger.exception("Failed to send error reply for /%s", cmd_name)
+        return True
+
+    def _should_respond(self, event: Event) -> str | None:
+        """Determine if the agent should respond to this event.
+
+        Returns the trigger reason string if should respond, None otherwise.
+        """
+        if event.chat_id is None:
+            return None
+
+        # Whitelist check — if non-empty, only allowed chats get responses
+        if self._allowed_chats and event.chat_id not in self._allowed_chats:
+            return None
+
+        # Always respond in private chat
+        if event.chat_id > 0:
+            return "private"
+
+        text = (event.text or "").lower()
+
+        # Check keyword matches (any keyword wins)
+        for kw in self._trigger_keywords:
+            if kw.lower() in text:
+                return f"keyword:{kw}"
+
+        # Check @mention
+        if self._trigger_on_mention:
+            mention = f"@{self._bot_username}"
+            if mention in text:
+                return "mention"
+            # Also check Telegram entities for structured mentions
+            raw_msg = event.raw_update.get("message", {})
+            for entity in raw_msg.get("entities", []):
+                if entity.get("type") == "mention":
+                    offset = entity.get("offset", 0)
+                    length = entity.get("length", 0)
+                    mention_text = (raw_msg.get("text") or "")[offset:offset + length]
+                    if mention_text.lower() == mention:
+                        return "mention"
+
+        # Random reply — occasionally chime in unprompted
+        if self._random_reply_rate > 0 and random.random() < self._random_reply_rate:
+            return "random"
+
+        return None
+
+    def _make_cmd_status(self) -> CommandHandler:
+        agent = self
+
+        async def handler(event: Event, telegram: Any) -> None:
+            if telegram is None:
+                return
+            uptime_s = int(time.monotonic() - agent._start_time)
+            h, m = divmod(uptime_s // 60, 60)
+            lines = [
+                f"Mortis {__version__}",
+                f"Uptime: {h}h {m}m",
+                f"Triggers: mention={'on' if agent._trigger_on_mention else 'off'}",
+                f"Keywords: {agent._trigger_keywords or '[]'}",
+                f"Random rate: {agent._random_reply_rate}",
+                f"Allowed chats: {sorted(agent._allowed_chats) if agent._allowed_chats else 'all'}",
+                f"Sessions: {len(agent._contexts)}",
+            ]
+            await telegram.call(
+                "sendMessage",
+                chat_id=event.chat_id,
+                text="\n".join(lines),
+            )
+
+        return handler
+
+    def _make_cmd_help(self) -> CommandHandler:
+        agent = self
+
+        async def handler(event: Event, telegram: Any) -> None:
+            if telegram is None:
+                return
+            lines = ["Available commands:", ""]
+            for name in sorted(agent._commands.keys()):
+                _, desc = agent._commands[name]
+                if desc:
+                    lines.append(f"/{name} - {desc}")
+                else:
+                    lines.append(f"/{name}")
+            await telegram.call(
+                "sendMessage",
+                chat_id=event.chat_id,
+                text="\n".join(lines),
+            )
+
+        return handler
+
+    def _make_cmd_capabilities(self) -> CommandHandler:
+        agent = self
+
+        async def handler(event: Event, telegram: Any) -> None:
+            if telegram is None:
+                return
+            if agent._registry is None:
+                caps = ["(no registry configured)"]
+            else:
+                caps = agent._registry.list_all() or ["(none registered)"]
+            lines = ["Capabilities:", ""] + [f"  - {c}" for c in caps]
+            await telegram.call(
+                "sendMessage",
+                chat_id=event.chat_id,
+                text="\n".join(lines),
+            )
+
+        return handler
+
+    def _make_cmd_model(self) -> CommandHandler:
+        agent = self
+
+        async def handler(event: Event, telegram: Any) -> None:
+            if telegram is None:
+                return
+            if agent._llm is not None:
+                text = f"Model: {agent._llm.model}"
+            else:
+                text = "No LLM model configured. Set DEEPSEEK_API_KEY and restart."
+            await telegram.call(
+                "sendMessage",
+                chat_id=event.chat_id,
+                text=text,
+            )
+
+        return handler
+
+    def _make_cmd_restart(self) -> CommandHandler:
+        agent = self
+
+        async def handler(event: Event, telegram: Any) -> None:
+            if telegram is None:
+                return
+            if agent._restart_event is None:
+                await telegram.call(
+                    "sendMessage",
+                    chat_id=event.chat_id,
+                    text="Restart is not available (no restart event configured).",
+                )
+                return
+            await telegram.call(
+                "sendMessage",
+                chat_id=event.chat_id,
+                text="Restarting...",
+            )
+            agent._restart_event.set()
+
+        return handler
+
+    async def _handle_trigger(self, event: Event, session_id: str) -> None:
+        """Called when the agent should respond.
+
+        Builds prompt from context, calls LLM, and streams the reply
+        back to Telegram via editMessageText.
+        """
+        if self._telegram is None:
+            return
+
+        context = self._contexts[session_id]
+        logger.info(
+            "Agent triggered — session=%s, context_size=%d",
+            session_id, len(context),
+        )
+
+        if self._llm is None:
+            await self._telegram.call(
+                "sendMessage",
+                chat_id=event.chat_id,
+                text="No LLM configured. Set DEEPSEEK_API_KEY and restart.",
+                reply_to_message_id=event.message_id,
+            )
+            return
+
+        messages = build_messages(
+            system_prompt=self._system_prompt,
+            context=context,
+            current_text=event.text or "",
+            current_user_id=event.user_id or 0,
+        )
+
+        if self._stream_enabled:
+            await self._stream_reply(event, messages)
+        else:
+            await self._complete_reply(event, messages)
+
+    async def _stream_reply(
+        self, event: Event, messages: list[dict[str, Any]]
+    ) -> None:
+        """Stream LLM response token-by-token."""
+        stream = StreamManager(
+            self._telegram,
+            event.chat_id,
+            interval_ms=self._stream_interval_ms,
+            reply_to_message_id=event.message_id,
+        )
+        await stream.start()
+        try:
+            async for token in self._llm.chat(messages):
+                await stream.feed(token)
+        except Exception:
+            logger.exception("LLM streaming failed")
+        await stream.finish()
+
+    async def _complete_reply(
+        self, event: Event, messages: list[dict[str, Any]]
+    ) -> None:
+        """Get full LLM response and send in one message."""
+        try:
+            text = await self._llm.chat_complete(messages)
+        except Exception:
+            logger.exception("LLM completion failed")
+            text = "Sorry, I couldn't generate a response."
+
+        await self._telegram.call(
+            "sendMessage",
+            chat_id=event.chat_id,
+            text=text or "(no response)",
+            reply_to_message_id=event.message_id,
+        )
+
+    def get_context(self, session_id: str) -> list[dict[str, Any]]:
+        """Get the current context window for a session."""
+        return list(self._contexts.get(session_id, []))
+
+
+# --- Built-in command handlers ---
+
+
+async def _cmd_tg_id(event: Event, telegram: Any) -> None:
+    """Send the current chat ID and user ID back to the chat."""
+    if telegram is None:
+        logger.warning("Cannot execute /tg_id: no telegram capability")
+        return
+
+    chat_type = "private" if (event.chat_id or 0) > 0 else "group/supergroup"
+    await telegram.call(
+        "sendMessage",
+        chat_id=event.chat_id,
+        text=(
+            f"Chat ID: `{event.chat_id}`\n"
+            f"User ID: `{event.user_id}`\n"
+            f"Type: {chat_type}"
+        ),
+        parse_mode="MarkdownV2",
+    )

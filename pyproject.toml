@@ -1,0 +1,31 @@
+[project]
+name = "mortis-mutsumi-bot"
+version = "0.1.0"
+description = "Mortis — a Telegram-based Agent Runtime"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28.0",
+    "pydantic>=2.10.0",
+    "pyyaml>=6.0",
+    "aiosqlite>=0.20.0",
+    "click>=8.1.0",
+    "structlog>=24.0.0",
+    "openai>=2.43.0",
+]
+
+[project.scripts]
+mortis = "mortis.main:cli"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["mortis*"]
