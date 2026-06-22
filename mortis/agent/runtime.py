@@ -345,10 +345,16 @@ class AgentRuntime:
             if telegram is None:
                 return
             if agent._llm is not None:
-                lines = [f"Model: {agent._llm.model}"]
+                lines = [f"Current: {agent._llm.model}"]
                 balance = await agent._llm.get_balance()
                 if balance:
                     lines.append(f"Balance: {balance}")
+                models = await agent._llm.list_models()
+                if models:
+                    lines.append("\nAvailable models:")
+                    for m in models:
+                        marker = "  ← current" if m == agent._llm.model else ""
+                        lines.append(f"  {m}{marker}")
                 text = "\n".join(lines)
             else:
                 text = "No LLM model configured. Set DEEPSEEK_API_KEY and restart."

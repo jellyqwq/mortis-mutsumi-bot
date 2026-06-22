@@ -61,6 +61,15 @@ class LLMClient:
             logger.exception("Failed to query balance")
             return None
 
+    async def list_models(self) -> list[str]:
+        """List available model IDs."""
+        try:
+            models = await self._client.models.list()
+            return [m.id for m in models.data]
+        except Exception:
+            logger.exception("Failed to list models")
+            return []
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
