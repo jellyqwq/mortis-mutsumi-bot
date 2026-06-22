@@ -7,3 +7,4 @@ data/
 .venv/
 uv.lock
 config/local.yaml
+config/workspace/user.md

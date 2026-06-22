@@ -1,0 +1,19 @@
+# User Profile
+
+Copy this file to `user.md` and fill in your info. `user.md` is gitignored.
+
+## About
+
+- **Name**: Your name
+- **GitHub**: your-username
+- **Telegram**: @your-telegram (ID your-id)
+- **Location**: Your city, country
+- **Blog**: your-blog.example.com
+- **Projects**: What you're building
+- **Language**: Preferred languages
+- **Preferences**: Anything you want the bot to know about you
+
+## Permissions
+
+- **Admin**: Your user ID — bot executes admin commands without question
+- **Normal users**: Standard boundaries apply
