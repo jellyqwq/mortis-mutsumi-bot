@@ -38,7 +38,7 @@ class AgentConfig(BaseModel):
     allowed_chats: list[int] = []
     admin_user_ids: list[int] = []
     context_size: int = 20
-    context_dir: str = "data/contexts"
+    context_dir: str | None = None
 
 
 class LLMConfig(BaseModel):

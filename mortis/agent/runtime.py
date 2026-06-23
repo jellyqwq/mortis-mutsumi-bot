@@ -65,7 +65,7 @@ class AgentRuntime:
         stream_enabled: bool = True,
         stream_interval_ms: int = 1000,
         context_size: int = 20,
-        context_dir: str = "data/contexts",
+        context_dir: str | None = None,
         sqlite_path: str = "data/mortis.db",
         tool_registry: Any = None,
     ) -> None:
@@ -159,7 +159,9 @@ class AgentRuntime:
         return messages[-self._context_size:]
 
     def _save_context(self, session_id: str, messages: list[dict[str, Any]]) -> None:
-        """Persist context to disk."""
+        """Persist context to disk. No-op if context_dir is None."""
+        if self._context_dir is None:
+            return
         import json
         import os
         os.makedirs(self._context_dir, exist_ok=True)
