@@ -305,6 +305,104 @@ def init() -> None:
 
 
 @cli.command()
+@click.option("--src", "src_dir", required=True, help="Source data directory (e.g. data)")
+@click.option("--dst", "dst_dir", required=True, help="Destination data directory (e.g. data/dev)")
+def merge(src_dir: str, dst_dir: str) -> None:
+    """Merge data from source dir into destination dir.
+
+    Merges SQLite database (telegram_messages, deduped by message_id+chat_id)
+    and JSONL event files (deduped by update_id). Stickers in dst are
+    preserved; src stickers (if any) are skipped if dst has them.
+    """
+    import json
+    import os
+    import sqlite3
+    import shutil
+    from pathlib import Path
+
+    src_db = os.path.join(src_dir, "mortis.db")
+    dst_db = os.path.join(dst_dir, "mortis.db")
+    src_updates = os.path.join(src_dir, "updates")
+    dst_updates = os.path.join(dst_dir, "updates")
+
+    # 1. Merge SQLite telegram_messages
+    if os.path.exists(src_db) and os.path.exists(dst_db):
+        src = sqlite3.connect(src_db)
+        dst = sqlite3.connect(dst_db)
+        src_cur = src.cursor()
+        dst_cur = dst.cursor()
+        src_count = src_cur.execute("SELECT COUNT(*) FROM telegram_messages").fetchone()[0]
+        dst_count = dst_cur.execute("SELECT COUNT(*) FROM telegram_messages").fetchone()[0]
+        existing_ids = {
+            r[0] for r in
+            dst_cur.execute("SELECT message_id, chat_id FROM telegram_messages").fetchall()
+        }
+        inserted = 0
+        for row in src_cur.execute(
+            "SELECT chat_id, user_id, message_id, topic_id, text, date, "
+            "reply_to_message_id, update_id, event_type, raw_json "
+            "FROM telegram_messages"
+        ).fetchall():
+            key = (row[0], row[2])  # (chat_id, message_id)
+            if key in existing_ids:
+                continue
+            try:
+                dst_cur.execute(
+                    "INSERT INTO telegram_messages "
+                    "(chat_id, user_id, message_id, topic_id, text, date, "
+                    "reply_to_message_id, update_id, event_type, "
+                    "sticker_file_id, sticker_emoji, raw_json) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)",
+                    row,
+                )
+                inserted += 1
+            except Exception as exc:
+                logger.warning("skip row: %s", exc)
+        dst.commit()
+        print(f"SQLite: src={src_count}, dst was {dst_count}, +{inserted} inserted")
+        src.close()
+        dst.close()
+    else:
+        print("SQLite: skipped (file not found on both sides)")
+
+    # 2. Merge JSONL event files (recursive)
+    if os.path.isdir(src_updates):
+        for src_path in sorted(Path(src_updates).rglob("*.jsonl")):
+            rel = src_path.relative_to(src_updates)
+            dst_path = Path(dst_updates) / rel
+            dst_path.parent.mkdir(parents=True, exist_ok=True)
+            src_lines = open(src_path).readlines()
+            if dst_path.exists():
+                existing = set()
+                for line in open(dst_path):
+                    try:
+                        existing.add(json.loads(line).get("update_id"))
+                    except Exception:
+                        pass
+                new = []
+                for line in src_lines:
+                    if not line.strip():
+                        continue
+                    try:
+                        d = json.loads(line)
+                    except Exception:
+                        continue
+                    if d.get("update_id") not in existing:
+                        new.append(line)
+                if new:
+                    with open(dst_path, "a") as f:
+                        f.writelines(new)
+                    print(f"{rel}: +{len(new)} events (was {len(existing)}, now {len(existing)+len(new)})")
+                else:
+                    print(f"{rel}: 0 new events")
+            else:
+                shutil.copy(src_path, dst_path)
+                print(f"{rel}: copied {len(src_lines)} events (new file)")
+    else:
+        print(f"JSONL: src updates dir not found: {src_updates}")
+
+
+@cli.command()
 @click.option("--date", "-d", "date_str", default=None, help="Date to replay (YYYY-MM-DD)")
 @click.option("--chat", "-c", "chat_id", type=int, default=None, help="Filter by chat_id")
 @click.pass_context
