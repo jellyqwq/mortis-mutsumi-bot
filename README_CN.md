@@ -48,6 +48,7 @@ uv run mortis --config config/prod.yaml run
 | `mortis run` | 启动 bot（长轮询） |
 | `mortis replay` | 从 JSONL 重放事件 |
 | `mortis search` | SQLite FTS5 全文搜索消息 |
+| `mortis merge` | 合并两个目录的数据（SQLite + JSONL） |
 
 ## 项目结构
 

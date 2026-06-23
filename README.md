@@ -49,6 +49,7 @@ fields they specify. No need to duplicate unchanged settings.
 | `mortis run` | Start the bot with long-polling |
 | `mortis replay` | Replay events from JSONL store |
 | `mortis search` | Full-text search messages via SQLite FTS5 |
+| `mortis merge` | Merge data (SQLite + JSONL) between dirs |
 
 ## Project Tree
 
