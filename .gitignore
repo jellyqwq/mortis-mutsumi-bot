@@ -6,8 +6,9 @@ data/
 .env
 .venv/
 uv.lock
-config/local.yaml
-config/dev.yaml
-config/prod.yaml
-config/workspace/*.md
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+config
+!config/default.yaml
 .DS_Store
