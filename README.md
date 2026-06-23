@@ -7,11 +7,16 @@ Not a bot — an agent runtime that lives in Telegram.
 
 ```bash
 uv sync
+uv run mortis init        # create config/local.yaml + workspace/*.md
 
 export MORTIS_BOT_TOKEN=123456:ABC-DEF1234
 export DEEPSEEK_API_KEY=sk-your-key
 
-uv run mortis run
+# Edit personal config
+vi config/local.yaml
+vi config/workspace/user.md
+
+uv run mortis --config config/local.yaml run
 ```
 
 ## Dev / Prod
@@ -36,52 +41,67 @@ fields they specify. No need to duplicate unchanged settings.
 | `/capabilities` | Admin | List registered capabilities |
 | `/restart` | Admin | Reload config and restart (preserves --config path) |
 
-## Project Structure
+## CLI
+
+| Command | Purpose |
+|---|---|
+| `mortis init` | Create missing config files from templates |
+| `mortis run` | Start the bot with long-polling |
+| `mortis replay` | Replay events from JSONL store |
+| `mortis search` | Full-text search messages via SQLite FTS5 |
+
+## Project Tree
 
 ```
 mortis-mutsumi-bot/
 ├── mortis/
-│   ├── config.py                  # Pydantic config + YAML deep merge
+│   ├── config.py                  # Pydantic config + YAML deep merge + env var resolution
 │   ├── main.py                    # CLI (click) + build_runtime wiring
 │   ├── core/
-│   │   ├── eventbus.py            # Async pub/sub event bus
+│   │   ├── eventbus.py            # Async pub/sub event bus (fire-and-forget)
 │   │   ├── events.py              # Event models + Telegram update parser
-│   │   ├── runtime.py             # Telegram long-polling
-│   │   └── streaming.py           # sendMessageDraft native streaming
+│   │   │                          # (sticker, edited, callback, reaction, member events)
+│   │   ├── runtime.py             # Telegram long-polling with graceful shutdown
+│   │   └── streaming.py           # Native sendMessageDraft streaming
+│   │                              # (Bot API 9.5+) with debounce + editMessageText fallback
 │   ├── agent/
-│   │   └── runtime.py             # Sessions, triggers, commands, LLM dispatch
+│   │   └── runtime.py             # Session management, triggers (mention/keyword/random/reply),
+│   │                              # commands, LLM dispatch, context persistence
 │   ├── capabilities/
-│   │   ├── base.py                # Capability ABC
-│   │   ├── registry.py            # Capability registry
-│   │   └── telegram.py            # Telegram Bot API capability
+│   │   ├── base.py                # Capability abstract base class
+│   │   ├── registry.py            # Capability registry (register, get, list_all)
+│   │   └── telegram.py            # Telegram Bot API capability (sendMessage, sendSticker, etc.)
 │   ├── llm/
-│   │   ├── client.py              # Async LLM client + tool calling
-│   │   ├── context.py             # L1 context → OpenAI messages
-│   │   └── tools.py               # Capability → OpenAI function schema
+│   │   ├── client.py              # AsyncOpenAI-based LLM client
+│   │   │                          # - streaming chat(), non-streaming chat_complete()
+│   │   │                          # - chat_with_tools() for OpenAI function calling
+│   │   │                          # - get_balance(), list_models() (DeepSeek-specific)
+│   │   ├── context.py             # L1 context → OpenAI messages (system/user/assistant)
+│   │   └── tools.py               # Capability → OpenAI function schema converter
 │   ├── tools/
 │   │   ├── __init__.py            # ToolRegistry — pluggable tool system
-│   │   └── sticker.py             # send_sticker tool
+│   │   └── sticker.py             # send_sticker tool — query DB + send via Telegram
 │   └── storage/
-│       ├── jsonl_store.py         # JSONL append-only fact store
-│       └── sqlite_store.py        # SQLite + FTS5 + sticker library
+│       ├── jsonl_store.py         # JSONL append-only event store (date-partitioned)
+│       └── sqlite_store.py        # SQLite + FTS5 + stickers table
 ├── config/
-│   ├── default.yaml               # Base config (committed)
-│   ├── dev.yaml                   # Dev overrides (committed)
-│   ├── prod.yaml                  # Prod overrides (committed)
-│   ├── local.yaml                 # Personal overrides (gitignored)
-│   └── workspace/
-│       ├── agent.md               # Execution contract
+│   ├── default.yaml               # ONLY config file in git — base config
+│   ├── dev.yaml                   # Dev overrides (gitignored, created by init)
+│   ├── prod.yaml                  # Prod overrides (gitignored, created by init)
+│   ├── local.yaml                 # Personal overrides (gitignored, created by init)
+│   └── workspace/                 # Personality files (gitignored, created by init)
+│       ├── agent.md               # Execution contract — read, decide, respond
 │       ├── soul.md                # Personality pool (6 Mortis personas)
 │       ├── user.md                # User profile
-│       └── tools.md               # Available capabilities
-├── tests/
+│       └── tools.md               # Available tools
+├── tests/                         # 56 tests
 │   ├── test_eventbus.py
 │   ├── test_integration.py
 │   ├── test_llm.py
 │   └── test_runtime.py
-├── TODO.md                        # Architecture design doc
+├── pyproject.toml                 # UV project config
 ├── README.md                      # English
-└── README_CN.md                   # Chinese
+└── README_CN.md                   # 中文
 ```
 
 ## Data Flow
@@ -92,9 +112,9 @@ Telegram Update → Event (Pydantic) → EventBus ─┬→ JSONL (permanent)
                                                  ├→ Sticker library
                                                  └→ Agent Runtime
                                                        ↓
-                                                  Trigger? (mention / keyword / random)
+                                                  Trigger? (mention / keyword / reply / random)
                                                        ↓
-                                                  Context + workspace/*.md
+                                                  Context (per-chat sliding window) + workspace/*.md
                                                        ↓
                                                   LLM + tools → stream reply + stickers
 ```
@@ -103,23 +123,23 @@ Telegram Update → Event (Pydantic) → EventBus ─┬→ JSONL (permanent)
 
 | File | Purpose |
 |---|---|
-| `config/default.yaml` | Base config (committed, no secrets) |
-| `config/dev.yaml` | Dev overrides |
-| `config/prod.yaml` | Prod overrides |
+| `config/default.yaml` | Base config (only config file in git) |
+| `config/dev.yaml` | Dev overrides (gitignored) |
+| `config/prod.yaml` | Prod overrides (gitignored) |
 | `config/local.yaml` | Personal overrides (gitignored) |
-| `config/workspace/*.md` | Agent personality (committed) |
+| `config/workspace/*.md` | Agent personality (gitignored) |
 
-Configs use deep merge: `default.yaml` loaded first, then `--config` file
-overrides only the fields it specifies. `${ENV_VAR}` resolved at load time.
+`${ENV_VAR}` patterns resolved at load time. `mortis init` creates
+missing files from defaults. `git pull` never overwrites personal config.
 
 ## Personality
 
-Edit `config/workspace/` files to shape the agent:
+Edit `config/workspace/*.md` files to shape the agent:
 
 | File | Purpose |
 |---|---|
 | `agent.md` | Execution contract — read context, decide, respond |
-| `soul.md` | 6 Mortis personas with tone rules, random selection |
+| `soul.md` | Personality pool (6 Mortis personas) |
 | `user.md` | User profile — who the bot talks to |
 | `tools.md` | Available tools and capabilities |
 
@@ -127,22 +147,34 @@ Edit `config/workspace/` files to shape the agent:
 
 ## LLM Features
 
+- **Provider**: DeepSeek V4 Flash via OpenAI-compatible API
 - **Streaming**: Native `sendMessageDraft` (Bot API 9.5+) — smooth animated drafts
 - **Tool calling**: LLM can call `send_sticker` and other registered tools
 - **Thinking mode**: Configurable `thinking_enabled` + `reasoning_effort` (high/max)
-- **Context**: Rich records with role, names, reply chains; bot self-tracking
+- **Context**: Rich records with role, names, reply chains, bot self-tracking
 - **Balance**: `/model` shows DeepSeek account balance and available models
+- **Per-chat persistence**: Context survives restarts (saved to JSONL per chat)
+
+## Triggers
+
+| Trigger | Description |
+|---|---|
+| Private chat | Always respond |
+| Keyword | Message contains any trigger keyword |
+| Reply | Replying to bot's own message |
+| Mention | @bot_username in message |
+| Random | Configurable probability for unprompted replies |
 
 ## Sticker System
 
-- Incoming stickers recorded in `stickers` table (file_id, emoji, set_name, type)
-- `get_stickers_by_emoji("😊")` → returns matching stickers by use count
-- LLM tool `send_sticker(emoji)` → queries DB → sends via `sendSticker`
+- Incoming stickers auto-recorded in `stickers` table (file_id, emoji, set_name)
+- `get_stickers_by_emoji("😊")` returns matches by use count
+- LLM tool `send_sticker(emoji)` queries DB and sends via `sendSticker`
 - Mood-based: LLM picks emoji matching conversation tone
 
-## Tools
+## Pluggable Tools
 
-Pluggable tool system in `mortis/tools/`. Add a tool:
+`mortis/tools/` has a `ToolRegistry` — add new tools without touching runtime:
 
 ```python
 # 1. mortis/tools/my_tool.py
@@ -154,42 +186,72 @@ def make_executor(deps):
 tool_registry.register("my_tool", MY_SCHEMA, make_executor(...))
 ```
 
-LLM automatically sees all registered tools and can call them.
+## Storage
 
-## Run Tests
+- **JSONL** (`data/updates/YYYY/MM/DD.jsonl`): all Telegram updates, append-only
+- **SQLite** (`data/mortis.db`): messages with FTS5, sticker library
+- **Per-chat context** (`data/contexts/<session_key>.jsonl`): sliding window of recent messages with role, names, reply chains, bot self-tracking
+
+## Deploy
 
 ```bash
-uv run pytest
+# Fresh server
+git clone <repo> && cd mortis-mutsumi-bot
+uv sync
+uv run mortis init
+vi config/local.yaml config/workspace/user.md
+export MORTIS_BOT_TOKEN=xxx DEEPSEEK_API_KEY=sk-xxx
+uv run mortis --config config/local.yaml run
+
+# Or with systemd
+cat > /etc/systemd/system/mortis.service << EOF
+[Unit]
+Description=Mortis
+After=network.target
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/path/to/mortis-mutsumi-bot
+Environment="MORTIS_BOT_TOKEN=xxx"
+Environment="DEEPSEEK_API_KEY=sk-xxx"
+ExecStart=/root/.local/bin/uv run mortis --config config/local.yaml run
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable --now mortis
 ```
 
 ## Changelog
 
-### 2026-06-22
-- **LLM**: DeepSeek V4 Flash with streaming, tool calling, thinking mode
-- **Streaming**: Native `sendMessageDraft` — smooth animated drafts
-- **Tools**: Pluggable tool system with `send_sticker` mood-based stickers
-- **Stickers**: Library with emoji-indexed search, auto-recorded from chats
-- **Config**: Deep merge — env configs only override, not replace
-- **Context**: Rich records (role, names, reply chains), bot self-tracking
+### 2026-06-23
+- **Git hygiene**: only `config/default.yaml` in repo, rest gitignored + created by `mortis init`
+- **Deep merge config**: env configs only override, not duplicate
+- **Reply trigger**: bot responds to replies to its own messages
+- **Native streaming**: `sendMessageDraft` (Bot API 9.5+) with editMessageText fallback
+- **Sticker library**: auto-record incoming stickers, mood-based send via LLM tool calling
+- **Pluggable tools**: `ToolRegistry` pattern in `mortis/tools/`
+- **Rich context records**: role, first_name, username, sender_tag, reply chain
+- **Bot self-tracking**: bot's responses saved to context as `role=assistant`
+- **Commands never pollute context**: checked before appending to window
 - **Commands**: `/tg_id`, `/new`, `/model`, `/restart`, `/status`, `/help`, `/capabilities`
-- **Admin**: User-level access control, public commands (`/tg_id`, `/new`)
-- **Storage**: JSONL events + SQLite FTS5 + sticker library
+- **Admin access control**: empty list = locked, public commands (`/tg_id`, `/new`)
+- **Config auto-init**: `mortis init` creates missing config files
+- **DeepSeek V4 Flash**: streaming + tool calling + thinking mode
+- **Per-chat context persistence**: survives restarts via JSONL
 
-## TODO
-
-See [TODO.md](TODO.md) for the full architecture roadmap.
+## TODO / Roadmap
 
 - [ ] Finance capability (stocks, gold, forex, crypto)
 - [ ] Search capability (web, news)
 - [ ] Render capability (diagrams, charts)
 - [ ] Weather capability
-- [ ] Dream Engine — periodic memory consolidation
-- [ ] Memory Router — L1/L2/L3 query routing
-- [ ] MCP Adapter — external tool compatibility
+- [ ] L2 / L3 memory router (SQLite history, dream consolidation)
+- [ ] MCP Adapter for external tool compatibility
 - [ ] Web admin dashboard
 - [ ] Multi-bot / multi-agent support
 
 ## Issues
 
 - **GitHub Issues**: Create a repo and link here
-- **Local tracking**: See `TODO.md` for design decisions and roadmap
