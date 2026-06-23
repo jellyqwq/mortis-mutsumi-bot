@@ -287,7 +287,7 @@ def init() -> None:
             created.append(str(target))
 
     # Env configs
-    for name in ("local.yaml", "dev.yaml", "prod.yaml"):
+    for name in ("dev.yaml", "prod.yaml"):
         target = Path("config") / name
         if not target.exists():
             target.write_text(

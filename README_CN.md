@@ -7,16 +7,16 @@
 
 ```bash
 uv sync
-uv run mortis init        # 创建 config/local.yaml + workspace/*.md
+uv run mortis init        # 创建 config/dev.yaml + workspace/*.md
 
 export MORTIS_BOT_TOKEN=123456:ABC-DEF1234
 export DEEPSEEK_API_KEY=sk-your-key
 
 # 编辑个人配置
-vi config/local.yaml
+vi config/dev.yaml
 vi config/workspace/user.md
 
-uv run mortis --config config/local.yaml run
+uv run mortis --config config/dev.yaml run
 ```
 
 ## 开发 / 生产环境
@@ -87,7 +87,7 @@ mortis-mutsumi-bot/
 │   ├── default.yaml               # git 中唯一的配置文件 —— 基础配置
 │   ├── dev.yaml                   # 开发环境覆盖（gitignore，init 创建）
 │   ├── prod.yaml                  # 生产环境覆盖（gitignore，init 创建）
-│   ├── local.yaml                 # 个人覆盖（gitignore，init 创建）
+│   ├── dev.yaml                   # 开发环境覆盖（gitignore，init 创建）
 │   └── workspace/                 # 人格文件（gitignore，init 创建）
 │       ├── agent.md               # 执行契约 — 读、决、答
 │       ├── soul.md                # 人格池（6 种 Mortis 人格）
@@ -121,7 +121,7 @@ Telegram Update → Event (Pydantic) → EventBus ─┬→ JSONL（永久存储
 | `config/default.yaml` | 基础配置（git 中唯一） |
 | `config/dev.yaml` | 开发环境覆盖（gitignore） |
 | `config/prod.yaml` | 生产环境覆盖（gitignore） |
-| `config/local.yaml` | 个人覆盖（gitignore） |
+| `config/dev.yaml` | 开发环境覆盖（gitignore） |
 | `config/workspace/*.md` | Agent 人格（gitignore） |
 
 `${ENV_VAR}` 在加载时自动解析。`mortis init` 从默认值创建缺失的文件。`git pull` 永不覆盖个人配置。
@@ -193,9 +193,9 @@ tool_registry.register("my_tool", MY_SCHEMA, make_executor(...))
 git clone <repo> && cd mortis-mutsumi-bot
 uv sync
 uv run mortis init
-vi config/local.yaml config/workspace/user.md
+vi config/dev.yaml config/workspace/user.md
 export MORTIS_BOT_TOKEN=xxx DEEPSEEK_API_KEY=sk-xxx
-uv run mortis --config config/local.yaml run
+uv run mortis --config config/dev.yaml run
 
 # 或用 systemd
 cat > /etc/systemd/system/mortis.service << EOF
@@ -208,7 +208,7 @@ User=root
 WorkingDirectory=/path/to/mortis-mutsumi-bot
 Environment="MORTIS_BOT_TOKEN=xxx"
 Environment="DEEPSEEK_API_KEY=sk-xxx"
-ExecStart=/root/.local/bin/uv run mortis --config config/local.yaml run
+ExecStart=/root/.local/bin/uv run mortis --config config/dev.yaml run
 Restart=always
 RestartSec=5
 [Install]

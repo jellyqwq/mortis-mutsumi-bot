@@ -7,16 +7,16 @@ Not a bot — an agent runtime that lives in Telegram.
 
 ```bash
 uv sync
-uv run mortis init        # create config/local.yaml + workspace/*.md
+uv run mortis init        # create config/dev.yaml + workspace/*.md
 
 export MORTIS_BOT_TOKEN=123456:ABC-DEF1234
 export DEEPSEEK_API_KEY=sk-your-key
 
 # Edit personal config
-vi config/local.yaml
+vi config/dev.yaml
 vi config/workspace/user.md
 
-uv run mortis --config config/local.yaml run
+uv run mortis --config config/dev.yaml run
 ```
 
 ## Dev / Prod
@@ -88,7 +88,7 @@ mortis-mutsumi-bot/
 │   ├── default.yaml               # ONLY config file in git — base config
 │   ├── dev.yaml                   # Dev overrides (gitignored, created by init)
 │   ├── prod.yaml                  # Prod overrides (gitignored, created by init)
-│   ├── local.yaml                 # Personal overrides (gitignored, created by init)
+│   ├── dev.yaml                   # Dev overrides (gitignored, created by init)
 │   └── workspace/                 # Personality files (gitignored, created by init)
 │       ├── agent.md               # Execution contract — read, decide, respond
 │       ├── soul.md                # Personality pool (6 Mortis personas)
@@ -126,7 +126,7 @@ Telegram Update → Event (Pydantic) → EventBus ─┬→ JSONL (permanent)
 | `config/default.yaml` | Base config (only config file in git) |
 | `config/dev.yaml` | Dev overrides (gitignored) |
 | `config/prod.yaml` | Prod overrides (gitignored) |
-| `config/local.yaml` | Personal overrides (gitignored) |
+| `config/dev.yaml` | Dev overrides (gitignored) |
 | `config/workspace/*.md` | Agent personality (gitignored) |
 
 `${ENV_VAR}` patterns resolved at load time. `mortis init` creates
@@ -199,9 +199,9 @@ tool_registry.register("my_tool", MY_SCHEMA, make_executor(...))
 git clone <repo> && cd mortis-mutsumi-bot
 uv sync
 uv run mortis init
-vi config/local.yaml config/workspace/user.md
+vi config/dev.yaml config/workspace/user.md
 export MORTIS_BOT_TOKEN=xxx DEEPSEEK_API_KEY=sk-xxx
-uv run mortis --config config/local.yaml run
+uv run mortis --config config/dev.yaml run
 
 # Or with systemd
 cat > /etc/systemd/system/mortis.service << EOF
@@ -214,7 +214,7 @@ User=root
 WorkingDirectory=/path/to/mortis-mutsumi-bot
 Environment="MORTIS_BOT_TOKEN=xxx"
 Environment="DEEPSEEK_API_KEY=sk-xxx"
-ExecStart=/root/.local/bin/uv run mortis --config config/local.yaml run
+ExecStart=/root/.local/bin/uv run mortis --config config/dev.yaml run
 Restart=always
 RestartSec=5
 [Install]
