@@ -268,6 +268,44 @@ def run(ctx: click.Context) -> None:
 @click.option("--date", "-d", "date_str", default=None, help="Date to replay (YYYY-MM-DD)")
 @click.option("--chat", "-c", "chat_id", type=int, default=None, help="Filter by chat_id")
 @click.pass_context
+@cli.command()
+def init() -> None:
+    """Create missing config files from templates."""
+    import shutil
+    from pathlib import Path
+
+    created: list[str] = []
+
+    # Workspace .md from .example
+    workspace = Path("config/workspace")
+    for example in sorted(workspace.glob("*.example")):
+        target = workspace / example.stem  # e.g. agent.md.example → agent.md
+        if not target.exists():
+            shutil.copy(example, target)
+            created.append(str(target))
+
+    # Env configs
+    for name in ("local.yaml", "dev.yaml", "prod.yaml"):
+        target = Path("config") / name
+        if not target.exists():
+            target.write_text(
+                f"# {name} — created by 'mortis init'\n"
+                "# Add overrides for config/default.yaml here.\n"
+            )
+            created.append(str(target))
+
+    if created:
+        print("Created:")
+        for f in created:
+            print(f"  {f}")
+    else:
+        print("All config files already exist.")
+
+
+@cli.command()
+@click.option("--date", "-d", "date_str", default=None, help="Date to replay (YYYY-MM-DD)")
+@click.option("--chat", "-c", "chat_id", type=int, default=None, help="Filter by chat_id")
+@click.pass_context
 def replay(ctx: click.Context, date_str: str | None, chat_id: int | None) -> None:
     """Replay events from the JSONL store."""
     config: MortisConfig = ctx.obj["config"]

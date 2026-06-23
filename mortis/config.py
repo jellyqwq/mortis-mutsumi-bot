@@ -135,9 +135,15 @@ def load_config(path: str | Path | None = None) -> MortisConfig:
             config_path = Path.cwd() / config_path
         # Only merge if it's a different file from default
         if config_path.resolve() != default_path.resolve():
-            with open(config_path) as f:
-                override_raw = yaml.safe_load(f)
-            raw = deep_merge(raw, override_raw)
+            if config_path.exists():
+                with open(config_path) as f:
+                    override_raw = yaml.safe_load(f)
+                raw = deep_merge(raw, override_raw)
+            else:
+                import logging
+                logging.getLogger(__name__).warning(
+                    "Config file not found: %s — using defaults", config_path,
+                )
 
     resolved = _resolve_env_vars(raw)
     config = MortisConfig.model_validate(resolved)
