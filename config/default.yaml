@@ -1,26 +1,30 @@
 # Mortis default configuration
+# This is the only config file in git. Override fields here
+# via config/local.yaml, config/dev.yaml, or config/prod.yaml
+# (all gitignored, created by 'mortis init').
+
 bot:
-  token: "${MORTIS_BOT_TOKEN}"  # Telegram Bot API token
-  username: "mortis_mutsumi_bot"  # Bot username (without @) — get from BotFather
+  token: "${MORTIS_BOT_TOKEN}"
+  username: "mortis_mutsumi_bot"
   api_base: "https://api.telegram.org"
 
 runtime:
-  polling_timeout: 30      # seconds, long-polling timeout
-  polling_delay: 1          # seconds between polls when no updates
+  polling_timeout: 30
+  polling_delay: 1
 
 stream:
   enabled: true
   update_interval_ms: 500
 
 agent:
-  trigger_on_mention: true       # respond to @bot_username
-  trigger_keywords:              # respond when any keyword appears in text
+  trigger_on_mention: true
+  trigger_keywords:
     - "mortis"
-  random_reply_rate: 0.0         # probability (0-1) of replying to random msgs (groups only)
-  allowed_chats: []              # whitelist of chat IDs (empty = allow all)
-  admin_user_ids: []             # admin user IDs for restricted commands (empty = no admins)
-  context_size: 20               # L1 context: recent messages
-  context_dir: "data/contexts"   # per-chat context persistence
+  random_reply_rate: 0.0
+  allowed_chats: []
+  admin_user_ids: []
+  context_size: 20
+  context_dir: "data/contexts"
 
 llm:
   provider: "deepseek"
@@ -36,7 +40,7 @@ llm:
   max_tokens: 2048
   temperature: 0.7
   thinking_enabled: false
-  reasoning_effort: "high"  # "high" or "max"
+  reasoning_effort: "high"
 
 storage:
   data_dir: "data"

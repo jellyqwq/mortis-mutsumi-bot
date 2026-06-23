@@ -160,7 +160,9 @@ def cli(ctx: click.Context, config_path: str | None, debug: bool) -> None:
     """Mortis — Telegram-based Agent Runtime."""
     setup_logging(debug)
     ctx.ensure_object(dict)
-    ctx.obj["config"] = load_config(config_path)
+    # Skip config loading for init — it creates the config files
+    if ctx.invoked_subcommand != "init":
+        ctx.obj["config"] = load_config(config_path)
     ctx.obj["config_path"] = config_path
 
 
@@ -277,6 +279,7 @@ def init() -> None:
 
     # Workspace .md — create skeleton files, user fills in
     workspace = Path("config/workspace")
+    workspace.mkdir(parents=True, exist_ok=True)
     for name in ("agent.md", "soul.md", "tools.md", "user.md"):
         target = workspace / name
         if not target.exists():
