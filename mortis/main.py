@@ -271,7 +271,6 @@ def run(ctx: click.Context) -> None:
 @cli.command()
 def init() -> None:
     """Create missing config files from templates."""
-    import shutil
     from pathlib import Path
 
     created: list[str] = []
@@ -281,6 +280,7 @@ def init() -> None:
     for example in sorted(workspace.glob("*.example")):
         target = workspace / example.stem  # e.g. agent.md.example → agent.md
         if not target.exists():
+            import shutil
             shutil.copy(example, target)
             created.append(str(target))
 
