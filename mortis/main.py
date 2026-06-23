@@ -275,13 +275,12 @@ def init() -> None:
 
     created: list[str] = []
 
-    # Workspace .md from .example
+    # Workspace .md — create skeleton files, user fills in
     workspace = Path("config/workspace")
-    for example in sorted(workspace.glob("*.example")):
-        target = workspace / example.stem  # e.g. agent.md.example → agent.md
+    for name in ("agent.md", "soul.md", "tools.md", "user.md"):
+        target = workspace / name
         if not target.exists():
-            import shutil
-            shutil.copy(example, target)
+            target.write_text(f"# {name}\n# Configure your bot's personality here.\n")
             created.append(str(target))
 
     # Env configs

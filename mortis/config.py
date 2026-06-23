@@ -55,16 +55,20 @@ class LLMConfig(BaseModel):
 
 
 def build_system_prompt(config: LLMConfig) -> str:
-    """Build the full system prompt from base text and optional markdown files."""
+    """Build the full system prompt from base text and optional markdown files.
+
+    Skips files that don't exist or are stub files (just a header comment).
+    """
     parts = [config.system_prompt] if config.system_prompt else []
     for file_path in config.system_prompt_files:
         try:
             with open(file_path) as f:
                 content = f.read().strip()
-                if content:
-                    parts.append(content)
         except FileNotFoundError:
-            pass
+            continue
+        # Skip stub files (just a header comment) — user hasn't filled in yet
+        if content and content.count("\n") > 1:
+            parts.append(content)
     return "\n\n".join(parts)
 
 

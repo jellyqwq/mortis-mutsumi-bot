@@ -10,5 +10,4 @@ config/local.yaml
 config/dev.yaml
 config/prod.yaml
 config/workspace/*.md
-!config/workspace/*.example
 .DS_Store
