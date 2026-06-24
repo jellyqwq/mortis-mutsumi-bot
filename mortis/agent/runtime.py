@@ -560,20 +560,20 @@ class AgentRuntime:
 
         response_text = ""
         if tools:
-            # Tool-aware: loop until no more tool calls
-            messages = list(messages)  # don't mutate the original
+            # Tool-aware: loop until LLM stops issuing tool_calls
+            conversation: list[dict[str, Any]] = list(messages)
             max_loops = 5
             for _ in range(max_loops):
-                response = await self._llm.chat_with_tools(messages, tools)
+                response = await self._llm.chat_with_tools(conversation, tools)
                 response_text = response.text
 
                 if not response.tool_calls:
                     break
 
-                # Execute tool calls and feed results back to LLM
+                # Execute each tool call and append result as a tool message
                 for tc in response.tool_calls:
                     result = await self._execute_tool(tc, event)
-                    messages.append({
+                    conversation.append({
                         "role": "tool",
                         "tool_call_id": tc["id"],
                         "content": result or "(tool returned no output)",
