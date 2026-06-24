@@ -1,8 +1,7 @@
-"""Tool: fetch a message and its surrounding context from SQLite."""
+"""Tool: fetch messages from SQLite by time range or message ID."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -12,118 +11,95 @@ TOOL_SCHEMA = {
     "type": "function",
     "function": {
         "name": TOOL_NAME,
-        "description": """Fetch a Telegram message by chat_id + message_id and return surrounding context.
-Use this when you need to understand what was said in a specific message that you don't have in your conversation history.
-Returns the target message plus n_before messages before it and n_after messages after it (by timestamp).
-If the message is not found, returns an error.""",
+        "description": """Fetch messages from chat history within a time range.
+Use this to retrieve messages from a specific period, e.g. "what did people talk about yesterday afternoon" or "messages from the last hour".
+Conversions: 1 hour = 3600s, 1 day = 86400s, 1 week = 604800s.
+Returns up to max_results messages within the range, ordered by date.""",
         "parameters": {
             "type": "object",
             "properties": {
                 "chat_id": {
                     "type": "integer",
-                    "description": "The Telegram chat ID where the message was sent.",
+                    "description": "The Telegram chat ID. Defaults to current chat if not provided.",
                 },
-                "message_id": {
+                "start_time": {
                     "type": "integer",
-                    "description": "The message ID to fetch.",
+                    "description": "Start of time range as Unix timestamp (seconds since epoch). LLM determines this from natural language.",
                 },
-                "n_before": {
+                "end_time": {
                     "type": "integer",
-                    "description": "Number of messages before the target to include (default 3, max 10).",
-                    "default": 3,
+                    "description": "End of time range as Unix timestamp (seconds since epoch). LLM determines this from natural language.",
                 },
-                "n_after": {
+                "max_results": {
                     "type": "integer",
-                    "description": "Number of messages after the target to include (default 3, max 10).",
-                    "default": 3,
+                    "description": "Maximum messages to return (default 10, max 50).",
+                    "default": 10,
                 },
             },
-            "required": ["chat_id", "message_id"],
+            "required": ["start_time", "end_time"],
         },
     },
 }
 
 
 def make_message_context_executor(sqlite_path: str | Path):
-    """Build an executor for message_context tool.
+    """Build an executor for message_context tool."""
 
-    The executor receives chat_id, message_id, n_before, n_after from the LLM
-    and returns a formatted message context block.
-    """
     async def execute(
-        chat_id: int,
-        message_id: int,
-        n_before: int = 3,
-        n_after: int = 3,
+        chat_id: int | None = None,
+        start_time: int | None = None,
+        end_time: int | None = None,
+        max_results: int = 10,
         **kwargs: Any,
     ) -> str:
         import aiosqlite
 
-        n_before = min(max(1, n_before), 10)
-        n_after = min(max(1, n_after), 10)
+        max_results = min(max(1, max_results), 50)
+
+        if not start_time or not end_time:
+            return "Error: start_time and end_time are required (Unix timestamps)."
 
         db = await aiosqlite.connect(sqlite_path)
         db.row_factory = aiosqlite.Row
         try:
-            # Find target message
-            target_row = await db.execute_fetchall(
-                """SELECT chat_id, user_id, message_id, text, date,
-                          reply_to_message_id, event_type
-                   FROM telegram_messages
-                   WHERE chat_id = ? AND message_id = ?
-                   LIMIT 1""",
-                (chat_id, message_id),
-            )
-            if not target_row:
-                return f"Message {message_id} in chat {chat_id} not found in database."
-
-            target = dict(target_row[0])
-
-            # Messages before
-            before_rows = await db.execute_fetchall(
-                """SELECT chat_id, user_id, message_id, text, date,
-                          reply_to_message_id, event_type
-                   FROM telegram_messages
-                   WHERE chat_id = ? AND date < ?
-                   ORDER BY date DESC
-                   LIMIT ?""",
-                (chat_id, target["date"], n_before),
-            )
-            messages_before = [dict(r) for r in reversed(list(before_rows))]
-
-            # Messages after
-            after_rows = await db.execute_fetchall(
-                """SELECT chat_id, user_id, message_id, text, date,
-                          reply_to_message_id, event_type
-                   FROM telegram_messages
-                   WHERE chat_id = ? AND date > ?
-                   ORDER BY date ASC
-                   LIMIT ?""",
-                (chat_id, target["date"], n_after),
-            )
-            messages_after = [dict(r) for r in after_rows]
+            if chat_id is not None:
+                rows = await db.execute_fetchall(
+                    """SELECT chat_id, user_id, message_id, text, date,
+                              reply_to_message_id, event_type
+                       FROM telegram_messages
+                       WHERE chat_id = ? AND date >= ? AND date <= ?
+                       ORDER BY date ASC
+                       LIMIT ?""",
+                    (chat_id, start_time, end_time, max_results),
+                )
+            else:
+                rows = await db.execute_fetchall(
+                    """SELECT chat_id, user_id, message_id, text, date,
+                              reply_to_message_id, event_type
+                       FROM telegram_messages
+                       WHERE date >= ? AND date <= ?
+                       ORDER BY date ASC
+                       LIMIT ?""",
+                    (start_time, end_time, max_results),
+                )
         finally:
             await db.close()
 
-        # Format output
-        lines = ["=== Message Context ==="]
-        lines.append(f"[Message {message_id}]")
-        lines.append(f"chat_id: {target['chat_id']}")
-        lines.append(f"user_id: {target['user_id']}")
-        lines.append(f"date: {target['date']}")
-        if target.get("reply_to_message_id"):
-            lines.append(f"reply_to: {target['reply_to_message_id']}")
-        lines.append(f"text: {target['text'] or '(no text)'}")
+        if not rows:
+            return f"No messages found in time range {start_time}–{end_time}."
 
-        if messages_before:
-            lines.append(f"\n--- {len(messages_before)} messages before ---")
-            for m in messages_before:
-                lines.append(f"[msg {m['message_id']}] {m['text'] or '(no text)'}")
-
-        if messages_after:
-            lines.append(f"\n--- {len(messages_after)} messages after ---")
-            for m in messages_after:
-                lines.append(f"[msg {m['message_id']}] {m['text'] or '(no text)'}")
+        lines = [f"=== Messages ({len(rows)} found, time range {start_time}–{end_time}) ===", ""]
+        for r in rows:
+            msg = dict(r)
+            lines.append(
+                f"[msg {msg['message_id']}] chat={msg['chat_id']} "
+                f"user={msg['user_id']} date={msg['date']}"
+            )
+            if msg.get("reply_to_message_id"):
+                lines.append(f"  reply_to: {msg['reply_to_message_id']}")
+            text = msg["text"] or "(no text)"
+            lines.append(f"  {text}")
+            lines.append("")
 
         return "\n".join(lines)
 
