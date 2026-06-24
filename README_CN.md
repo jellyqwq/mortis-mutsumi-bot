@@ -225,7 +225,9 @@ systemctl enable --now mortis
 - **`.claude/` 加入 gitignore**
 - **自动补全旧引用上下文**: 当用户引用上下文窗口外的消息时，runtime 自动从 SQLite 拉取（RAG 风格）
 - **message_context 工具**: LLM 可通过 tool call 主动从 SQLite 拉取任意消息的上下文
-- **消息内嵌回复上下文**: context records 中包含 `reply_to_message_id` + `reply_text`，格式化后 LLM 可直接看到被回复的内容
+- **消息内嵌回复上下文**: context records 中包含 `reply_to_message_id` + `reply_text` + `reply_chat_id`，格式化后 LLM 可直接看到被回复的内容
+- **动态 chat_info**: LLM 收到当前 session/chat type 作为 system message（如 "Session: private:1828471572, Chat type: private"）
+- **Tool 调用循环**: 按 OpenAI API 规范正确交错 assistant + tool 消息；tool 结果反馈给 LLM 支持多工具对话
 
 ### 2026-06-23
 - **Git 整洁**: 仓库内只有 `config/default.yaml`，其余 gitignore + `mortis init` 创建
