@@ -223,7 +223,7 @@ systemctl enable --now mortis
 ### 2026-06-24
 - **修复 `mortis merge` SQLite 去重**: 修正 key 顺序 `(chat_id, message_id)` — 之前顺序颠倒导致全部作为重复插入
 - **`.claude/` 加入 gitignore**
-- **自动补全旧引用上下文**: 当用户引用上下文窗口外的消息时，runtime 自动从 SQLite 拉取（RAG 风格）
+- **自动补全旧引用上下文**: 当用户引用上下文窗口外的消息时，runtime 自动查询 mortis.db 并将引用消息注入 LLM 上下文 — 无需 tool call
 - **message_context 工具**: LLM 可通过 tool call 主动从 SQLite 拉取任意消息的上下文
 - **消息内嵌回复上下文**: context records 中包含 `reply_to_message_id` + `reply_text` + `reply_chat_id`，格式化后 LLM 可直接看到被回复的内容
 - **动态 chat_info**: LLM 收到当前 session/chat type 作为 system message（如 "Session: private:1828471572, Chat type: private"）

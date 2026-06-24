@@ -229,7 +229,7 @@ systemctl enable --now mortis
 ### 2026-06-24
 - **Fix `mortis merge` SQLite dedup**: correct key order `(chat_id, message_id)` — previously reversed, causing all rows to be inserted as duplicates
 - **Add `.claude/` to gitignore**
-- **Auto-fetch old reply context**: when user replies to a message outside the context window, runtime fetches it from SQLite automatically (RAG-style)
+- **Auto-fetch old reply context**: when user replies to a message outside the context window, runtime auto-queries mortis.db for the referenced message and injects it into the LLM context — no tool call needed
 - **message_context tool**: LLM can proactively fetch any message's context from SQLite via tool call
 - **Reply context in messages**: `reply_to_message_id` + `reply_text` + `reply_chat_id` included in context records, formatted for LLM visibility
 - **Dynamic chat_info**: LLM receives current session/chat type as system message (e.g. "Session: private:1828471572, Chat type: private")
