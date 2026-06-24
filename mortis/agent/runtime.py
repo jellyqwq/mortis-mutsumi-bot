@@ -176,6 +176,7 @@ class AgentRuntime:
         """Build a rich context record from an event."""
         raw_msg = event.raw_update.get("message", {})
         raw_from = raw_msg.get("from", {})
+        reply_to = raw_msg.get("reply_to_message", {})
         return {
             "role": role,
             "user_id": event.user_id,
@@ -185,7 +186,8 @@ class AgentRuntime:
             "sender_tag": raw_msg.get("sender_tag", ""),
             "text": event.text or "",
             "date": event.date,
-            "reply_to_message_id": raw_msg.get("reply_to_message", {}).get("message_id"),
+            "reply_to_message_id": reply_to.get("message_id"),
+            "reply_text": reply_to.get("text") or "",
         }
 
     async def _on_message(self, event: Event) -> None:
@@ -577,6 +579,7 @@ class AgentRuntime:
                 "text": response_text,
                 "date": None,
                 "reply_to_message_id": event.message_id,
+                "reply_text": "",
             }
             ctx = self._contexts[session_id]
             ctx.append(bot_msg)

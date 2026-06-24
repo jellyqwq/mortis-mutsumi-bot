@@ -36,10 +36,20 @@ def build_messages(
         role = msg.get("role", "user")
         name = msg.get("first_name") or msg.get("username") or f"User {msg.get('user_id', '?')}"
 
+        # Include reply context if present
+        reply_info = ""
+        if msg.get("reply_to_message_id"):
+            reply_text = msg.get("reply_text", "")
+            reply_id = msg["reply_to_message_id"]
+            if reply_text:
+                reply_info = f" (reply to msg {reply_id}: {reply_text})"
+            else:
+                reply_info = f" (reply to msg {reply_id})"
+
         if role == "assistant":
             messages.append({"role": "assistant", "content": text})
         else:
-            messages.append({"role": "user", "content": f"{name}: {text}"})
+            messages.append({"role": "user", "content": f"{name}: {text}{reply_info}"})
 
     # Add the current message
     messages.append({"role": "user", "content": current_text})
