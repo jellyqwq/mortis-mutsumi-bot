@@ -6,6 +6,7 @@ for AI-generated replies, and determines when the agent should respond.
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 import time
@@ -560,7 +561,6 @@ class AgentRuntime:
 
         response_text = ""
         if tools:
-            # Tool-aware: loop until LLM stops issuing tool_calls
             conversation: list[dict[str, Any]] = list(messages)
             max_loops = 5
             for _ in range(max_loops):
@@ -570,7 +570,24 @@ class AgentRuntime:
                 if not response.tool_calls:
                     break
 
-                # Execute each tool call and append result as a tool message
+                # Append assistant message with tool_calls first (API requires this ordering)
+                conversation.append({
+                    "role": "assistant",
+                    "content": response_text or None,
+                    "tool_calls": [
+                        {
+                            "id": tc["id"],
+                            "type": "function",
+                            "function": {
+                                "name": tc["name"],
+                                "arguments": json.dumps(tc["arguments"]) if isinstance(tc["arguments"], dict) else tc["arguments"],
+                            },
+                        }
+                        for tc in response.tool_calls
+                    ],
+                })
+
+                # Execute tools and append tool results
                 for tc in response.tool_calls:
                     result = await self._execute_tool(tc, event)
                     conversation.append({
