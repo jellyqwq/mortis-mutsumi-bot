@@ -106,6 +106,92 @@ class AgentRuntime:
         self._event_bus.subscribe(self._on_message, EventType.MESSAGE_RECEIVED)
         self._event_bus.subscribe(self._on_message, EventType.MESSAGE_EDITED)
 
+    async def _fetch_reply_context(
+        self,
+        event: Event,
+        context: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Check if the triggering message's reply target is in context.
+
+        If not, fetch the replied-to message from SQLite and prepend it
+        to the context so the LLM always has the referenced message content.
+        """
+        raw_msg = event.raw_update.get("message", {})
+        reply_to_id = raw_msg.get("reply_to_message", {}).get("message_id")
+        if not reply_to_id:
+            return context
+
+        # Already in context?
+        if any(msg.get("message_id") == reply_to_id for msg in context):
+            return context
+
+        logger.info(
+            "reply_to_message_id=%s not in context — fetching from SQLite",
+            reply_to_id,
+        )
+
+        # Fetch from SQLite
+        from mortis.storage.sqlite_store import SqliteStore
+        store = SqliteStore(self._sqlite_path)
+        try:
+            target, msgs_before, msgs_after = await store.get_message_with_context(
+                event.chat_id, reply_to_id, n_before=0, n_after=0
+            )
+        finally:
+            await store.close()
+
+        if target is None:
+            logger.warning(
+                "reply_to_message_id=%s not found in SQLite for chat_id=%s",
+                reply_to_id, event.chat_id,
+            )
+            return context
+
+        # Build context records for the fetched messages
+        fetched: list[dict[str, Any]] = []
+        for m in msgs_before:
+            fetched.append({
+                "role": "user",
+                "user_id": m.get("user_id"),
+                "message_id": m.get("message_id"),
+                "first_name": "",
+                "username": "",
+                "sender_tag": "",
+                "text": m.get("text") or "",
+                "date": m.get("date"),
+                "reply_to_message_id": m.get("reply_to_message_id"),
+                "reply_text": "",
+            })
+        # The target message (what was replied to)
+        fetched.append({
+            "role": "user",
+            "user_id": target.get("user_id"),
+            "message_id": target.get("message_id"),
+            "first_name": "",
+            "username": "",
+            "sender_tag": "",
+            "text": target.get("text") or "",
+            "date": target.get("date"),
+            "reply_to_message_id": target.get("reply_to_message_id"),
+            "reply_text": "",
+        })
+        for m in msgs_after:
+            fetched.append({
+                "role": "user",
+                "user_id": m.get("user_id"),
+                "message_id": m.get("message_id"),
+                "first_name": "",
+                "username": "",
+                "sender_tag": "",
+                "text": m.get("text") or "",
+                "date": m.get("date"),
+                "reply_to_message_id": m.get("reply_to_message_id"),
+                "reply_text": "",
+            })
+
+        logger.info("Fetched %d reply context messages", len(fetched))
+        return fetched + context
+
     def register_command(
         self, name: str, handler: CommandHandler, description: str = ""
     ) -> None:
@@ -525,6 +611,9 @@ class AgentRuntime:
             return
 
         context = self._contexts[session_id]
+
+        # Auto-fetch reply context from SQLite if not in current context
+        context = await self._fetch_reply_context(event, context)
 
         logger.info(
             "Agent triggered — session=%s, context_size=%d",
