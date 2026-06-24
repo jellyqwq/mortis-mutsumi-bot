@@ -25,6 +25,7 @@ from mortis.llm.client import LLMClient
 from mortis.tools import ToolRegistry
 from mortis.tools.sticker import STICKER_SCHEMA, make_sticker_executor
 from mortis.tools.message_context import TOOL_SCHEMA, make_message_context_executor
+from mortis.tools.web_search import TOOL_SCHEMA as WEB_SEARCH_SCHEMA, make_web_search_executor
 
 logger = structlog.get_logger()
 
@@ -112,6 +113,11 @@ def build_runtime(
         "message_context",
         TOOL_SCHEMA,
         make_message_context_executor(config.storage.sqlite_path),
+    )
+    tool_registry.register(
+        "web_search",
+        WEB_SEARCH_SCHEMA,
+        make_web_search_executor(),
     )
 
     # --- Agent Runtime ---
