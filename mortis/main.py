@@ -334,8 +334,8 @@ def merge(src_dir: str, dst_dir: str) -> None:
         src_count = src_cur.execute("SELECT COUNT(*) FROM telegram_messages").fetchone()[0]
         dst_count = dst_cur.execute("SELECT COUNT(*) FROM telegram_messages").fetchone()[0]
         existing_ids = {
-            r[0] for r in
-            dst_cur.execute("SELECT message_id, chat_id FROM telegram_messages").fetchall()
+            (r[0], r[1]) for r in
+            dst_cur.execute("SELECT chat_id, message_id FROM telegram_messages").fetchall()
         }
         inserted = 0
         for row in src_cur.execute(

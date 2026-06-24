@@ -12,3 +12,4 @@ uv.lock
 config
 !config/default.yaml
 .DS_Store
+.claude/
