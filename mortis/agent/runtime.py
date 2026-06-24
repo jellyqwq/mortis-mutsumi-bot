@@ -188,6 +188,7 @@ class AgentRuntime:
             "date": event.date,
             "reply_to_message_id": reply_to.get("message_id"),
             "reply_text": reply_to.get("text") or "",
+            "reply_chat_id": reply_to.get("chat", {}).get("id"),
         }
 
     def _format_chat_info(self, event: Event, session_id: str) -> str:

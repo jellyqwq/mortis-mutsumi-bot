@@ -46,10 +46,17 @@ def build_messages(
         if msg.get("reply_to_message_id"):
             reply_text = msg.get("reply_text", "")
             reply_id = msg["reply_to_message_id"]
+            reply_chat = msg.get("reply_chat_id")
             if reply_text:
-                reply_info = f" (reply to msg {reply_id}: {reply_text})"
+                if reply_chat:
+                    reply_info = f" (reply to msg {reply_id} in chat {reply_chat}: {reply_text})"
+                else:
+                    reply_info = f" (reply to msg {reply_id}: {reply_text})"
             else:
-                reply_info = f" (reply to msg {reply_id})"
+                if reply_chat:
+                    reply_info = f" (reply to msg {reply_id} in chat {reply_chat})"
+                else:
+                    reply_info = f" (reply to msg {reply_id})"
 
         if role == "assistant":
             messages.append({"role": "assistant", "content": text})
