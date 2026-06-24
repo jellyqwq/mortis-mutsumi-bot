@@ -547,7 +547,7 @@ class AgentRuntime:
             system_prompt=self._system_prompt,
             context=context,
             current_text=event.text or "",
-            chat_info=_format_chat_info(event, session_id),
+            chat_info=self._format_chat_info(event, session_id),
         )
 
         # Build tools from capabilities
