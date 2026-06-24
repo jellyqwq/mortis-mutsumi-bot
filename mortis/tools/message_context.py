@@ -12,8 +12,12 @@ TOOL_SCHEMA = {
     "function": {
         "name": TOOL_NAME,
         "description": """Fetch messages from chat history within a time range.
-Use this to retrieve messages from a specific period, e.g. "what did people talk about yesterday afternoon" or "messages from the last hour".
-Conversions: 1 hour = 3600s, 1 day = 86400s, 1 week = 604800s.
+**IMPORTANT: Always call this tool when the user asks about messages outside the current context window (e.g. "yesterday", "last week", "what did we talk about earlier").**
+Current date is 2026-06-24.
+Accepts date strings directly — no need to convert to Unix timestamps yourself. Examples:
+  - "2026-06-22" → June 22, 2026 (00:00 to 23:59)
+  - "yesterday" → June 23, 2026
+  - "today" → June 24, 2026
 Returns up to max_results messages within the range, ordered by date.""",
         "parameters": {
             "type": "object",
@@ -22,13 +26,13 @@ Returns up to max_results messages within the range, ordered by date.""",
                     "type": "integer",
                     "description": "The Telegram chat ID. Defaults to current chat if not provided.",
                 },
-                "start_time": {
-                    "type": "integer",
-                    "description": "Start of time range as Unix timestamp (seconds since epoch). LLM determines this from natural language.",
+                "start_date": {
+                    "type": "string",
+                    "description": "Start date string like '2026-06-22' or 'yesterday' or 'today'.",
                 },
-                "end_time": {
-                    "type": "integer",
-                    "description": "End of time range as Unix timestamp (seconds since epoch). LLM determines this from natural language.",
+                "end_date": {
+                    "type": "string",
+                    "description": "End date string like '2026-06-22' or 'yesterday' or 'today'. Defaults to same as start_date (single day).",
                 },
                 "max_results": {
                     "type": "integer",
@@ -36,10 +40,31 @@ Returns up to max_results messages within the range, ordered by date.""",
                     "default": 10,
                 },
             },
-            "required": ["start_time", "end_time"],
+            "required": ["start_date"],
         },
     },
 }
+
+
+def _parse_date(date_str: str | None) -> int | None:
+    """Convert date string to Unix timestamp (start of day)."""
+    if date_str is None:
+        return None
+    import datetime
+    date_str = date_str.strip().lower()
+    today = datetime.date(2026, 6, 24)
+    if date_str == "today":
+        d = today
+    elif date_str == "yesterday":
+        d = datetime.date(2026, 6, 23)
+    else:
+        try:
+            parts = date_str.split("-")
+            d = datetime.date(int(parts[0]), int(parts[1]), int(parts[2]))
+        except Exception:
+            return None
+    import time
+    return int(time.mktime(d.timetuple())) + 8 * 3600  # UTC+8
 
 
 def make_message_context_executor(sqlite_path: str | Path):
@@ -47,8 +72,8 @@ def make_message_context_executor(sqlite_path: str | Path):
 
     async def execute(
         chat_id: int | None = None,
-        start_time: int | None = None,
-        end_time: int | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
         max_results: int = 10,
         **kwargs: Any,
     ) -> str:
@@ -56,8 +81,14 @@ def make_message_context_executor(sqlite_path: str | Path):
 
         max_results = min(max(1, max_results), 50)
 
-        if not start_time or not end_time:
-            return "Error: start_time and end_time are required (Unix timestamps)."
+        start_ts = _parse_date(start_date)
+        end_ts = _parse_date(end_date or start_date)
+
+        if start_ts is None:
+            return "Error: start_date is required (e.g. '2026-06-22', 'yesterday', 'today')."
+
+        # end_ts is inclusive, set to end of day
+        end_ts = end_ts + 86399 if end_ts else start_ts + 86399
 
         db = await aiosqlite.connect(sqlite_path)
         db.row_factory = aiosqlite.Row
@@ -70,7 +101,7 @@ def make_message_context_executor(sqlite_path: str | Path):
                        WHERE chat_id = ? AND date >= ? AND date <= ?
                        ORDER BY date ASC
                        LIMIT ?""",
-                    (chat_id, start_time, end_time, max_results),
+                    (chat_id, start_ts, end_ts, max_results),
                 )
             else:
                 rows = await db.execute_fetchall(
@@ -80,15 +111,15 @@ def make_message_context_executor(sqlite_path: str | Path):
                        WHERE date >= ? AND date <= ?
                        ORDER BY date ASC
                        LIMIT ?""",
-                    (start_time, end_time, max_results),
+                    (start_ts, end_ts, max_results),
                 )
         finally:
             await db.close()
 
         if not rows:
-            return f"No messages found in time range {start_time}–{end_time}."
+            return f"No messages found for {start_date}."
 
-        lines = [f"=== Messages ({len(rows)} found, time range {start_time}–{end_time}) ===", ""]
+        lines = [f"=== Messages ({len(rows)} found for {start_date}) ===", ""]
         for r in rows:
             msg = dict(r)
             lines.append(

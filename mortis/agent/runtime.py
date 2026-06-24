@@ -681,6 +681,7 @@ class AgentRuntime:
 
                 # Execute tools and append tool results
                 for tc in response.tool_calls:
+                    logger.info("TOOL CALL — name=%s args=%s", tc["name"], tc.get("arguments"))
                     result = await self._execute_tool(tc, event)
                     conversation.append({
                         "role": "tool",
@@ -694,6 +695,7 @@ class AgentRuntime:
                     "sendMessage",
                     chat_id=event.chat_id,
                     text=response_text,
+                    parse_mode="Markdown",
                 )
             logger.info(
                 "MSG OUT — session=%s chat=%s len=%d text=%.200s",

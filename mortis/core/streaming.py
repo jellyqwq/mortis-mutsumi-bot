@@ -116,6 +116,7 @@ class StreamManager:
                     "sendMessage",
                     chat_id=self._chat_id,
                     text=final or "…",
+                    parse_mode="Markdown",
                 )
             except Exception:
                 logger.exception("Failed to finalize draft")
