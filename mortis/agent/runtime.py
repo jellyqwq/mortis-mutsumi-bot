@@ -626,7 +626,11 @@ class AgentRuntime:
         # Try tool registry first
         if self._tool_registry is not None:
             try:
-                await self._tool_registry.execute(name, chat_id=event.chat_id, **args)
+                # Don't override args with event.chat_id if already present
+                exec_args = {**args}
+                if "chat_id" not in exec_args:
+                    exec_args["chat_id"] = event.chat_id
+                await self._tool_registry.execute(name, **exec_args)
                 return
             except KeyError:
                 pass  # not in tool registry, try capability registry
