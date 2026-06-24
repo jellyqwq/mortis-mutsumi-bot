@@ -224,6 +224,7 @@ systemctl enable --now mortis
 - **修复 `mortis merge` SQLite 去重**: 修正 key 顺序 `(chat_id, message_id)` — 之前顺序颠倒导致全部作为重复插入
 - **`.claude/` 加入 gitignore**
 - **自动补全旧引用上下文**: 当用户引用上下文窗口外的消息时，runtime 自动从 SQLite 拉取（RAG 风格）
+- **message_context 工具**: LLM 可通过 tool call 主动从 SQLite 拉取任意消息的上下文
 
 ### 2026-06-23
 - **Git 整洁**: 仓库内只有 `config/default.yaml`，其余 gitignore + `mortis init` 创建
