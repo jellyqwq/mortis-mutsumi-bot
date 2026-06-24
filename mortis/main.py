@@ -24,6 +24,7 @@ from mortis.agent.runtime import AgentRuntime
 from mortis.llm.client import LLMClient
 from mortis.tools import ToolRegistry
 from mortis.tools.sticker import STICKER_SCHEMA, make_sticker_executor
+from mortis.tools.message_context import TOOL_SCHEMA, make_message_context_executor
 
 logger = structlog.get_logger()
 
@@ -106,6 +107,11 @@ def build_runtime(
         "send_sticker",
         STICKER_SCHEMA,
         make_sticker_executor(telegram_cap, config.storage.sqlite_path),
+    )
+    tool_registry.register(
+        "message_context",
+        TOOL_SCHEMA,
+        make_message_context_executor(config.storage.sqlite_path),
     )
 
     # --- Agent Runtime ---
