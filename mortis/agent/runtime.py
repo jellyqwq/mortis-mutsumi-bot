@@ -106,6 +106,14 @@ class AgentRuntime:
         self._event_bus.subscribe(self._on_message, EventType.MESSAGE_RECEIVED)
         self._event_bus.subscribe(self._on_message, EventType.MESSAGE_EDITED)
 
+    @property
+    def _sqlite(self):
+        """Lazily initialized SQLite store instance."""
+        if not hasattr(self, "_sqlite_instance"):
+            from mortis.storage.sqlite_store import SqliteStore
+            self._sqlite_instance = SqliteStore(self._sqlite_path)
+        return self._sqlite_instance
+
     async def _fetch_reply_context(
         self,
         event: Event,
@@ -131,14 +139,9 @@ class AgentRuntime:
         )
 
         # Fetch from SQLite
-        from mortis.storage.sqlite_store import SqliteStore
-        store = SqliteStore(self._sqlite_path)
-        try:
-            target, msgs_before, msgs_after = await store.get_message_with_context(
-                event.chat_id, reply_to_id, n_before=0, n_after=0
-            )
-        finally:
-            await store.close()
+        target, msgs_before, msgs_after = await self._sqlite.get_message_with_context(
+            event.chat_id, reply_to_id, n_before=0, n_after=0
+        )
 
         if target is None:
             logger.warning(
