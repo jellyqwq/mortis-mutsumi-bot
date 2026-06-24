@@ -62,7 +62,7 @@ def make_message_context_executor(sqlite_path: str | Path):
         n_before = min(max(1, n_before), 10)
         n_after = min(max(1, n_after), 10)
 
-        db = aiosqlite.connect(sqlite_path)
+        db = await aiosqlite.connect(sqlite_path)
         db.row_factory = aiosqlite.Row
         try:
             # Find target message
