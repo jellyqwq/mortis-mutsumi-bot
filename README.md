@@ -226,6 +226,10 @@ systemctl enable --now mortis
 
 ## Changelog
 
+### 2026-06-24
+- **Fix `mortis merge` SQLite dedup**: correct key order `(chat_id, message_id)` — previously reversed, causing all rows to be inserted as duplicates
+- **Add `.claude/` to gitignore**
+
 ### 2026-06-23
 - **Git hygiene**: only `config/default.yaml` in repo, rest gitignored + created by `mortis init`
 - **Deep merge config**: env configs only override, not duplicate

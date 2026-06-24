@@ -220,6 +220,10 @@ systemctl enable --now mortis
 
 ## 更新日志
 
+### 2026-06-24
+- **修复 `mortis merge` SQLite 去重**: 修正 key 顺序 `(chat_id, message_id)` — 之前顺序颠倒导致全部作为重复插入
+- **`.claude/` 加入 gitignore**
+
 ### 2026-06-23
 - **Git 整洁**: 仓库内只有 `config/default.yaml`，其余 gitignore + `mortis init` 创建
 - **Deep merge 配置**: 环境配置只覆盖，不重复
