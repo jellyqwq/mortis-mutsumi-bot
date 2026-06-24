@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-ToolExecutor = Callable[..., Awaitable[None]]
+ToolExecutor = Callable[..., Awaitable[str | None]]
 
 
 class ToolRegistry:
@@ -28,7 +28,8 @@ class ToolRegistry:
     def get_schemas(self) -> list[dict[str, Any]]:
         return [t["schema"] for t in self._tools.values()]
 
-    async def execute(self, name: str, **kwargs: Any) -> None:
+    async def execute(self, name: str, **kwargs: Any) -> str | None:
         tool = self._tools.get(name)
         if tool:
-            await tool["executor"](**kwargs)
+            return await tool["executor"](**kwargs)
+        return None

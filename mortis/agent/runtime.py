@@ -560,13 +560,24 @@ class AgentRuntime:
 
         response_text = ""
         if tools:
-            # Tool-aware: non-streaming to get tool_calls
-            response = await self._llm.chat_with_tools(messages, tools)
-            response_text = response.text
+            # Tool-aware: loop until no more tool calls
+            messages = list(messages)  # don't mutate the original
+            max_loops = 5
+            for _ in range(max_loops):
+                response = await self._llm.chat_with_tools(messages, tools)
+                response_text = response.text
 
-            # Execute tool calls (e.g. send_sticker)
-            for tc in response.tool_calls:
-                await self._execute_tool(tc, event)
+                if not response.tool_calls:
+                    break
+
+                # Execute tool calls and feed results back to LLM
+                for tc in response.tool_calls:
+                    result = await self._execute_tool(tc, event)
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": result or "(tool returned no output)",
+                    })
 
             # Send text response
             if response_text.strip():
@@ -576,9 +587,8 @@ class AgentRuntime:
                     text=response_text,
                 )
             logger.info(
-                "MSG OUT — session=%s chat=%s len=%d text=%.200s tools=%d",
+                "MSG OUT — session=%s chat=%s len=%d text=%.200s",
                 session_id, event.chat_id, len(response_text), response_text,
-                len(response.tool_calls),
             )
         elif self._stream_enabled:
             response_text = await self._stream_reply(event, messages, session_id)
@@ -618,20 +628,20 @@ class AgentRuntime:
                     tools.append(capability_to_tool_schema(cap))
         return tools
 
-    async def _execute_tool(self, tool_call: dict, event: Event) -> None:
-        """Execute a tool call from the LLM."""
+    async def _execute_tool(self, tool_call: dict, event: Event) -> str | None:
+        """Execute a tool call from the LLM. Returns the tool's output string."""
         name = tool_call["name"]
         args = tool_call.get("arguments", {})
 
         # Try tool registry first
         if self._tool_registry is not None:
             try:
-                # Don't override args with event.chat_id if already present
                 exec_args = {**args}
                 if "chat_id" not in exec_args:
                     exec_args["chat_id"] = event.chat_id
-                await self._tool_registry.execute(name, **exec_args)
-                return
+                result = await self._tool_registry.execute(name, **exec_args)
+                if result is not None:
+                    return result
             except KeyError:
                 pass  # not in tool registry, try capability registry
 
@@ -643,6 +653,8 @@ class AgentRuntime:
                     await cap.execute(**args)
                 except Exception:
                     logger.exception("Tool %s failed", name)
+
+        return None
 
     async def _stream_reply(
         self, event: Event, messages: list[dict[str, Any]], session_id: str
