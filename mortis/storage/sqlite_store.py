@@ -246,6 +246,63 @@ class SqliteStore:
         )
         return [row["emoji"] for row in rows]
 
+    async def get_message_with_context(
+        self,
+        chat_id: int,
+        message_id: int,
+        n_before: int = 3,
+        n_after: int = 3,
+    ) -> tuple[dict | None, list[dict], list[dict]]:
+        """Fetch a message and its surrounding context from SQLite.
+
+        Returns (target, messages_before, messages_after).
+        messages_before are ordered oldest→nearest to target,
+        messages_after are ordered nearest→farthest from target.
+        Returns (None, [], []) if target not found.
+        """
+        db = await self._ensure_db()
+
+        # Find target message
+        target_row = await db.execute_fetchall(
+            """SELECT id, chat_id, user_id, message_id, topic_id, text, date,
+                      reply_to_message_id, event_type
+               FROM telegram_messages
+               WHERE chat_id = ? AND message_id = ?
+               LIMIT 1""",
+            (chat_id, message_id),
+        )
+        if not target_row:
+            return None, [], []
+
+        target = dict(target_row[0])
+
+        # Messages before (older): target.date is the anchor, get n_before rows with
+        # date < target.date ordered by date DESC, then reverse to oldest→nearest
+        before_rows = await db.execute_fetchall(
+            """SELECT id, chat_id, user_id, message_id, topic_id, text, date,
+                      reply_to_message_id, event_type
+               FROM telegram_messages
+               WHERE chat_id = ? AND date < ?
+               ORDER BY date DESC
+               LIMIT ?""",
+            (chat_id, target["date"], n_before),
+        )
+        messages_before = [dict(r) for r in reversed(before_rows)]
+
+        # Messages after (newer): date > target.date ordered by date ASC
+        after_rows = await db.execute_fetchall(
+            """SELECT id, chat_id, user_id, message_id, topic_id, text, date,
+                      reply_to_message_id, event_type
+               FROM telegram_messages
+               WHERE chat_id = ? AND date > ?
+               ORDER BY date ASC
+               LIMIT ?""",
+            (chat_id, target["date"], n_after),
+        )
+        messages_after = [dict(r) for r in after_rows]
+
+        return target, messages_before, messages_after
+
     async def close(self) -> None:
         if self._db is not None:
             await self._db.close()
