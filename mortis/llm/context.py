@@ -9,6 +9,7 @@ def build_messages(
     system_prompt: str,
     context: list[dict[str, Any]],
     current_text: str,
+    chat_info: str = "",
 ) -> list[dict[str, Any]]:
     """Build OpenAI-format messages from session context.
 
@@ -17,6 +18,7 @@ def build_messages(
         context: L1 context — list of rich message dicts with fields:
             role, user_id, first_name, username, text, date, etc.
         current_text: The current triggering message text.
+        chat_info: Dynamic session context (e.g. "Chat: private:1828471572").
 
     Returns:
         List of {"role": ..., "content": ...} dicts.
@@ -24,6 +26,9 @@ def build_messages(
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
     ]
+
+    if chat_info:
+        messages.append({"role": "system", "content": chat_info})
 
     for msg in context:
         text = msg.get("text", "")

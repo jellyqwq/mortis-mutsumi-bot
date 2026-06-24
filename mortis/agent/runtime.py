@@ -190,6 +190,22 @@ class AgentRuntime:
             "reply_text": reply_to.get("text") or "",
         }
 
+    def _format_chat_info(self, event: Event, session_id: str) -> str:
+        """Build dynamic session info string for the LLM."""
+        parts = [f"Session: {session_id}"]
+        if event.chat_id is not None:
+            chat_data = event.data.get("chat", {})
+            chat_type = chat_data.get("type", "unknown")
+            if chat_type == "private":
+                parts.append(f"Chat type: private (direct message)")
+            elif chat_type == "supergroup":
+                title = chat_data.get("title", "unknown group")
+                parts.append(f"Chat type: supergroup, group: {title}")
+            elif chat_type == "group":
+                title = chat_data.get("title", "unknown group")
+                parts.append(f"Chat type: group, group: {title}")
+        return "\n".join(parts)
+
     async def _on_message(self, event: Event) -> None:
         """Handle an incoming message event."""
         if event.chat_id is None:
@@ -530,6 +546,7 @@ class AgentRuntime:
             system_prompt=self._system_prompt,
             context=context,
             current_text=event.text or "",
+            chat_info=_format_chat_info(event, session_id),
         )
 
         # Build tools from capabilities
